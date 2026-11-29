@@ -129,6 +129,10 @@ def _post(path: Path) -> dict:
         except Exception:
             d["magazine_info"] = []
     d["drive_folder"] = f"投稿素材/{path.parent.name}/{POST_DIR_NAME}/{post_folder_name(d)}"  # 投稿ごとのフォルダ(承認待ち・承認済みのとき作る)
+    try:  # どのアカウントの投稿かを画面で見分ける短い名前(2026-11-29 社長)
+        d["account_short"] = company.account_short(d["account"])
+    except Exception:
+        d["account_short"] = d["account"]
     return d
 
 

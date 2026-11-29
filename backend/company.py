@@ -233,6 +233,12 @@ def account_label(account: str) -> str:
     return next((x["label"] for x in account_sets() if x["id"] == account), account)
 
 
+def account_short(account: str) -> str:
+    """画面でどのアカウントの投稿かを見分ける短い名前(data/account_sets.json の short。無ければ label)。2026-11-29 社長"""
+    x = next((x for x in account_sets() if x["id"] == account), None)
+    return (x or {}).get("short") or (x or {}).get("label") or account
+
+
 def check_account(account: str):
     if account not in account_ids():
         raise ValueError("アカウントは " + " / ".join(f"{x['id']}({x['label']})" for x in account_sets()) + " のどれかです")
