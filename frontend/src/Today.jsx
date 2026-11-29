@@ -282,6 +282,7 @@ export default function Today({ summary, jobs, onApprove, onSay, onTab, onOpenTa
         <div className="t-side">
           <section className="card">
             <div className="card-head"><h3>② 社長の判断待ち</h3><span className="muted small">{decisions}件</span></div>
+            {summary.task_error && <div className="warnbox small">Notion に一時的につながっていません{summary.task_stale_at ? `(${summary.task_stale_at.slice(11, 16)} に取れた一覧を表示中)` : "(タスクはまだ読めていません)"}。しばらくすると自動でつながり直します</div>}
             <div className="t-legend"><span className="tlg stop">止まっている</span><span className="tlg wait">待っている</span><span className="tlg run">進んでいる</span><span className="tlg ok">終わった</span></div>
             {prefPending.map((p) => <div key={p.id} className="t-row" onClick={() => onTab("library")}><span className="chip2 c-wait">好みの確認</span><span className="t-row-t">{p.id} {(p.text || "").replace(/^\d{4}-\d{2}-\d{2} \([^)]*\) /, "")}</span><span className="go">確認 ›</span></div>)}
             {rules.map((r) => <div key={r.id} className="t-row" onClick={() => onRule(r)}><span className="chip2 c-wait">ルール案</span><span className="t-row-t">{r.rule}</span><span className="go">確認 ›</span></div>)}

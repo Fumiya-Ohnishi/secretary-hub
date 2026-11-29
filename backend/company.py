@@ -163,15 +163,29 @@ async def create_task(title: str, assignee: str = "秘書", due: Optional[str] =
     return _file_create(full.replace("|", "/").replace("\n", " "), assignee, due, status)  # 表が崩れないように
 
 
+_last_tasks: dict = {"tasks": None, "at": None}  # 最後に Notion から取れた一覧
+
+
 async def summary() -> dict:
-    tasks, error = [], None
+    """2026-11-29 社長「過去の承認タスクが大量に出て、見直したら1件に戻った」:
+    Notion から一時的に取れなかったとき、11/24 で止まった控え(data/tasks.md)を黙って出していた。
+    Notion を使っているときは、最後に Notion から取れた一覧を出し、つながっていないことを画面に知らせる"""
+    tasks, error, stale_at = [], None, None
     try:
         tasks = await list_tasks()
-    except Exception as e:  # Notion に繋がらないときは控えで続ける
+        if notion.configured():
+            _last_tasks.update(tasks=tasks, at=datetime.datetime.now())
+    except Exception as e:
         error = str(e)
-        tasks = _file_tasks()
+        if notion.configured() and _last_tasks["tasks"] is not None:
+            tasks = _last_tasks["tasks"]
+            stale_at = _last_tasks["at"].isoformat(timespec="minutes")
+        elif notion.configured():
+            tasks = []  # まだ一度も取れていない: 古い控えは出さない(承認しても Notion に反映されないため)
+        else:
+            tasks = _file_tasks()  # Notion を使っていないとき(控えが正)
     return {"revenue": read_revenue(), "tasks": tasks, "task_source": task_source(), "task_error": error,
-            "company_found": COMPANY_DIR.exists()}
+            "task_stale_at": stale_at, "company_found": COMPANY_DIR.exists()}
 
 
 def summary_text(data: dict) -> str:
