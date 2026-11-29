@@ -306,7 +306,9 @@ function Tasks({ summary, filter, setFilter, onApprove, onChanged, onOpenDoc, fo
         })}
         <span className="muted small src">{summary.task_source === "notion" ? "Notion と同期" : "控えファイル(Notion 未接続)"}</span>
       </div>
-      {summary.task_error && <div className="warnbox">Notion に接続できないため控えを表示中:{summary.task_error}</div>}
+      {summary.task_error && <div className="warnbox">{summary.task_source === "notion"
+        ? `Notion に一時的につながっていません${summary.task_stale_at ? `(${summary.task_stale_at.slice(11, 16)} に取れた一覧を表示中)` : "(タスクはまだ読めていません)"}:${summary.task_error}`
+        : `Notion に接続できないため控えを表示中:${summary.task_error}`}</div>}
       <div className="task-list">
         {list.map((t) => (
           <div key={t.key} className={`task ${open === t.key ? "open" : ""}`}>
