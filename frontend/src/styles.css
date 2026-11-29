@@ -1230,3 +1230,8 @@ select.status-sel { color-scheme: dark; }
 .acct-kpi .quick-fol { margin-top: 6px; }
 .quick-fol-form { display: flex; gap: 4px; margin-top: 6px; justify-content: flex-end; }
 .quick-fol-form input { width: 110px; background: var(--bg2); border: 1px solid var(--line); border-radius: 8px; color: var(--text); padding: 4px 8px; font-size: 13px; }
+
+/* 今日の投稿: どのアカウントの投稿か(2026-11-29 社長) */
+.acct-tag { flex: none; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--line2); color: var(--text); white-space: nowrap; }
+.acct-tag.acct-main { background: rgba(124, 140, 255, .18); border-color: rgba(124, 140, 255, .55); }
+.acct-tag.acct-sub { background: rgba(148, 214, 192, .18); border-color: rgba(148, 214, 192, .6); color: #c9f2e4; }
