@@ -77,13 +77,27 @@ def extra_questions() -> List[dict]:
 
 
 def _week_start() -> datetime.datetime:
-    d = datetime.date.today()
-    return datetime.datetime.combine(d - datetime.timedelta(days=d.weekday()), datetime.time())
+    """「今週」の始まり = いちばん最近の「Muse に聞く」の確認タスクの時刻(定例 muse_reminder の曜日・時刻)。
+    2026-11-24 に定例を月曜朝 → 金曜 18:00 に変えたのに、ここが月曜のままで、金曜に新しい確認タスクができても
+    画面が「今週の質問は全部聞きました」のままだった(2026-11-29 社長)"""
+    wd, hh, mm = 4, 18, 0
+    try:
+        import scheduler
+        r = next(x for x in scheduler.ROUTINES if x.get("id") == "muse_reminder")
+        wd = int(r.get("weekday", wd))
+        hh, mm = (int(x) for x in str(r.get("time", "18:00")).split(":"))
+    except Exception:
+        pass
+    now = datetime.datetime.now()
+    start = datetime.datetime.combine(now.date() - datetime.timedelta(days=(now.weekday() - wd) % 7), datetime.time(hh, mm))
+    if start > now:
+        start -= datetime.timedelta(days=7)
+    return start
 
 
 def answered_ids() -> dict:
     """聞き終わった質問(2026-11-16 社長「聞いた質問は消えていくようにできない?」)。
-    決まった質問は今週(月曜から)答えを貼ったもの、今週だけの質問は一度でも答えを貼ったもの。{id: 貼った日時}"""
+    決まった質問は今週(いちばん最近の確認タスクの時刻=金曜 18:00 から)答えを貼ったもの、今週だけの質問は一度でも答えを貼ったもの。{id: 貼った日時}"""
     root = company.COMPANY_DIR / OUT_REL
     out = {}
     if not root.exists():
@@ -190,7 +204,7 @@ def weekly_task_blocks() -> list:
 
 
 async def create_weekly_task() -> dict:
-    """月曜の朝に、社長の確認タスク(確認待ち・期限=今日)を1件作る。同じ日に2件作らない"""
+    """定例(金曜 18:00)に、社長の確認タスク(確認待ち・期限=今日)を1件作る。同じ日に2件作らない"""
     today = datetime.date.today().isoformat()
     for t in await company.list_tasks():
         if (t.get("title") or "").startswith(TASK_PREFIX) and t.get("status") not in ("完了", "承認済み"):
