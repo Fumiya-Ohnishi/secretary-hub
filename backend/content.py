@@ -390,39 +390,65 @@ def organize_posts() -> int:
             used[name] = used.get(name, 0) + 1
             if used[name] > 1:
                 name += f"_{f.stem}"
-            dst_dir = root / wd.name / POST_DIR_NAME / name
-            want: Dict[str, Path] = {}
-            for i, m in enumerate(post["media"], 1):
-                src = _src(m["path"])
-                if src:
-                    label = re.sub(r"[^0-9A-Za-z\u3040-\u30ff\u4e00-\u9fff]", "", m["label"]) or f"素材{i}"
-                    want[f"{i:02d}_{label}{src.suffix.lower()}"] = src
-            if post.get("cover") and post["cover"].get("path") and not any(x["is_cover"] for x in post["media"]):
-                src = _src(post["cover"]["path"])
-                if src:
-                    want[f"表紙{src.suffix.lower()}"] = src
-            text = post.get("caption") or ""
-            if post.get("article"):
-                text = post["article"]["title"] + "\n\n" + post["article"]["plain"]
-            if not want and not text:
-                continue
-            dst_dir.mkdir(parents=True, exist_ok=True)
-            for fname, src in want.items():
-                dst = dst_dir / fname
-                if dst.exists() and dst.stat().st_size == src.stat().st_size:
-                    continue
-                shutil.copy2(src, dst)
-                n += 1
-            if text:
-                tf = dst_dir / ("本文.txt" if post.get("article") else "キャプション.txt")
-                if not tf.exists() or tf.read_text(encoding="utf-8") != text:
-                    tf.write_text(text, encoding="utf-8")
-            for old in dst_dir.iterdir():  # 投稿の素材が差し替わったら、古いものを消す
-                if old.is_file() and old.name not in want and old.suffix != ".txt":
-                    try:
-                        old.unlink()
-                    except OSError:
-                        pass
+            n += _organize_one(post, root / wd.name / POST_DIR_NAME / name)
+    return n
+
+
+MANIFEST = "_元のファイル.json"  # 投稿ごとのフォルダの中: 写しの名前 → 元の場所・投稿ファイル・投稿日(片づけと画面の見本に使う)
+
+
+def _organize_one(post: dict, dst_dir: Path) -> int:
+    """1本の投稿の画像・動画とキャプションを「投稿ごと」のフォルダに写す。写した数を返す"""
+    want: Dict[str, Path] = {}
+    origin: Dict[str, str] = {}
+    missing = False
+    for i, m in enumerate(post["media"], 1):
+        src = _src(m["path"])
+        label = re.sub(r"[^0-9A-Za-z\u3040-\u30ff\u4e00-\u9fff]", "", m["label"]) or f"素材{i}"
+        if src:
+            fname = f"{i:02d}_{label}{src.suffix.lower()}"
+            want[fname], origin[fname] = src, m["path"]
+        else:
+            missing = True
+    if post.get("cover") and post["cover"].get("path") and not any(x["is_cover"] for x in post["media"]):
+        src = _src(post["cover"]["path"])
+        if src:
+            want[f"表紙{src.suffix.lower()}"], origin[f"表紙{src.suffix.lower()}"] = src, post["cover"]["path"]
+        else:
+            missing = True
+    text = post.get("caption") or ""
+    if post.get("article"):
+        text = post["article"]["title"] + "\n\n" + post["article"]["plain"]
+    if not want and not text and not dst_dir.exists():
+        return 0
+    n = 0
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    for fname, src in want.items():
+        dst = dst_dir / fname
+        if dst.exists() and dst.stat().st_size == src.stat().st_size:
+            continue
+        shutil.copy2(src, dst)
+        n += 1
+    if text:
+        tf = dst_dir / ("本文.txt" if post.get("article") else "キャプション.txt")
+        if not tf.exists() or tf.read_text(encoding="utf-8") != text:
+            tf.write_text(text, encoding="utf-8")
+    mf = dst_dir / MANIFEST
+    try:
+        man = json.loads(mf.read_text(encoding="utf-8")) if mf.exists() else {}
+    except Exception:
+        man = {}
+    files = dict(man.get("files") or {})
+    files.update(origin)
+    man.update(post=post["path"], posted=post.get("posted") or "", status=post.get("status", ""), files=files)
+    mf.write_text(json.dumps(man, ensure_ascii=False, indent=1), encoding="utf-8")
+    if not missing:  # 元が消えた(片づけた)ものがあるときは、写しを消さない
+        for old in dst_dir.iterdir():  # 投稿の素材が差し替わったら、古いものを消す
+            if old.is_file() and old.name not in want and old.suffix != ".txt" and old.name != MANIFEST:
+                try:
+                    old.unlink()
+                except OSError:
+                    pass
     return n
 
 
@@ -430,71 +456,192 @@ def organize_posts() -> int:
 WORK_DIR_RE = re.compile(r"(^_|_check$|_frames?$|_compare$|_test$|_tmp$|^tmp|^test|_old$|^sub$|_work$)", re.I)
 TEST_NAME_RE = re.compile(r"(_old|_test|test_|_smoke|_check|_compare|_tmp|_base|_frame|_draft|_sample|_try|_wip|試し|テスト|比較)", re.I)
 CLEAN_KEEP_DAYS = 7      # 作業中かもしれないので、最後に変えてから7日は残す
-CLEAN_UNUSED_DAYS = 30   # どの投稿にも使われていない画像・動画は、30日たったら片づける
+CLEAN_UNUSED_DAYS = 14   # どの投稿にも使われていない画像・動画は、14日たったら片づける(2026-11-29 社長 B。前は30日)
+POSTED_KEEP_ORIGINAL_DAYS = 7   # 投稿済みになって7日たった投稿は、週フォルダの元のファイルを消し「投稿ごと」の写しだけ残す
+POSTED_KEEP_FOLDER_DAYS = 60    # 投稿から60日たった「投稿ごと」のフォルダも片づける(リール動画も。TikTok・YouTube も同じ日に出すため)
+CLEAN_OK_REL = Path("data") / "media_cleanup_ok.json"         # 社長が一覧を見て「消してよい」と言ったら秘書が作る
+CLEAN_PREVIEW_REL = Path("data") / "media_cleanup_preview.json"  # 消す予定の一覧(社長の確認用)
 CLEAN_LOG = Path(__file__).resolve().parent / "data" / "media_cleanup.json"
 
 
-def _referenced_names() -> set:
-    """投稿ファイル(content/ の .md・.json)に書かれている画像・動画のファイル名"""
-    names = set()
+def _referenced_names() -> dict:
+    """投稿ファイル(content/ の .md・.json)に書かれている画像・動画のファイル名。
+    {"": 週フォルダ以外(スタンプなど)の名前, "2026-48": その週の投稿ファイルの名前, …}
+    2026-11-29 社長 B: 01.png・main.png のようなよくある名前が、別の週の投稿に書かれているだけで残っていたので、週ごとに見る"""
+    names: Dict[str, set] = {"": set()}
     pat = re.compile(r"[\w.\-\u3000-\u9fff]+\.(?:" + "|".join(e.lstrip(".") for e in MEDIA_EXT) + r")", re.I)
+    drafts = drafts_dir()
     for f in (company.COMPANY_DIR / "content").rglob("*"):
         # 作業メモ(_check.md・_status.md など「_」で始まるもの)に書かれているだけの画像は、使われているとみなさない
         if f.is_file() and f.suffix in (".md", ".json") and "output" not in f.parts and not f.name.startswith("_"):
             try:
-                names.update(m.lower() for m in pat.findall(f.read_text(encoding="utf-8", errors="ignore")))
+                found = {m.lower() for m in pat.findall(f.read_text(encoding="utf-8", errors="ignore"))}
             except OSError:
+                continue
+            key = ""
+            try:
+                rel = f.relative_to(drafts).parts
+                if rel and WEEK_RE.match(rel[0]):
+                    key = rel[0]
+            except ValueError:
                 pass
+            names.setdefault(key, set()).update(found)
     return names
 
 
-def _unneeded(path: Path, root: Path, used: set, now: float) -> bool:
+def _unneeded(path: Path, root: Path, used: dict, now: float) -> bool:
     age = (now - path.stat().st_mtime) / 86400
     if age < CLEAN_KEEP_DAYS:
         return False
+    parts = path.relative_to(root).parts
+    week = parts[0] if parts and WEEK_RE.match(parts[0]) else ""
+    pool = used.get("", set()) | used.get(week, set()) if week else set().union(*used.values())
     name = path.name.lower()
-    if name in used:
+    if name in pool:
         return False
     base = re.sub(r"_cover(\.\w+)$", r".mp4", name)  # 使われている動画の表紙は残す
-    if base != name and base in used:
+    if base != name and base in pool:
         return False
     rel_dirs = path.relative_to(root).parts[:-1]
     if any(WORK_DIR_RE.search(d) for d in rel_dirs) or TEST_NAME_RE.search(path.stem):
-        return True                     # 作業用・点検用・テストのもの(どの投稿にも使われていない)
-    return age >= CLEAN_UNUSED_DAYS     # どの投稿にも使われないまま30日たったもの
+        return "work"                   # 作業用・点検用・テストのもの(どの投稿にも使われていない)
+    return "unused" if age >= CLEAN_UNUSED_DAYS else False  # どの投稿にも使われないまま14日たったもの
+
+
+def _cleanup_ok() -> bool:
+    """新しい片づけ(投稿済みの元ファイル・60日たった投稿ごと・使われない14日)は、社長が一覧を見て「消してよい」と言うまで消さない"""
+    return (company.COMPANY_DIR / CLEAN_OK_REL).exists()
+
+
+def _days_since(day: str) -> Optional[float]:
+    try:
+        return (datetime.date.today() - datetime.date.fromisoformat(day[:10])).days
+    except Exception:
+        return None
+
+
+def _posted_plan(root: Optional[Path]) -> Tuple[List[Path], List[Path]]:
+    """(消してよい元のファイル, 消してよい「投稿ごと」のフォルダ)。
+    投稿済みになって7日たった投稿は、写しを確かめてから元を消す。60日たった投稿は「投稿ごと」も消す(リール動画も。2026-11-29 社長)"""
+    originals: List[Path] = []
+    folders: List[Path] = []
+    if not root:
+        return originals, folders
+    for post in all_posts():
+        if post.get("status") != "投稿済み":
+            continue
+        days = _days_since(post.get("posted") or "")
+        if days is None:
+            continue
+        dst = root / post["week"] / POST_DIR_NAME / post_folder_name(post)
+        if days >= POSTED_KEEP_FOLDER_DAYS:
+            if dst.is_dir():
+                folders.append(dst)
+        if days >= POSTED_KEEP_ORIGINAL_DAYS:
+            try:
+                _organize_one(post, dst)  # 写しが無ければ先に作る(承認してすぐ投稿した投稿など)
+            except Exception:
+                continue
+            for rel in [m["path"] for m in post.get("media") or []] + ([post["cover"]["path"]] if (post.get("cover") or {}).get("path") else []):
+                if not rel.startswith("content/output/"):
+                    continue
+                for cand in (root / rel[len("content/output/"):], company.COMPANY_DIR / rel):
+                    if cand.is_file() and POST_DIR_NAME not in cand.parts:
+                        copy_ok = any(c.is_file() and c.stat().st_size == cand.stat().st_size for c in dst.glob("*") if c.suffix.lower() == cand.suffix.lower())
+                        if copy_ok or days >= POSTED_KEEP_FOLDER_DAYS:
+                            originals.append(cand)
+    return list(dict.fromkeys(originals)), folders
 
 
 def cleanup_media(dry_run: bool = False) -> dict:
-    """どの投稿にも使われていない作業用・テストの画像・動画を、ドライブと Mac の両方から消す。
-    ドライブの同期フォルダで消したものは Google ドライブの「ゴミ箱」に入り、30日は戻せる。
-    ブランド資料(AI会社/ブランド資料)と、投稿ファイルに書かれているもの・7日以内に変えたものは消さない"""
+    """いらない画像・動画を、ドライブと Mac の両方から消す。ドライブの同期フォルダで消したものは Google ドライブの「ゴミ箱」に入り、30日は戻せる。
+    - いつでも: 作業用・テスト(_work・_test・_check…)で、どの投稿にも使われず7日たったもの
+    - 社長が一覧を見て「消してよい」と言ったあと(data/media_cleanup_ok.json): どの投稿にも使われず14日たったもの/
+      投稿済みになって7日たった投稿の元のファイル(「投稿ごと」の写しは残す)/投稿から60日たった「投稿ごと」のフォルダ(2026-11-29 社長 B)
+    - それまでは、消す予定の一覧を data/media_cleanup_preview.json に書くだけ"""
     used, now = _referenced_names(), datetime.datetime.now().timestamp()
-    roots = [r for r in (media_dir(), company.COMPANY_DIR / "content" / "output") if r and r.is_dir()]
-    gone, size = [], 0
+    md = media_dir()
+    roots = [r for r in (md, company.COMPANY_DIR / "content" / "output") if r and r.is_dir()]
+    ok = _cleanup_ok()
+    gone, size, pending, pend_size = [], 0, [], 0
+
+    def drop(f: Path, root: Path, allowed: bool):
+        nonlocal size, pend_size
+        try:
+            sz = f.stat().st_size
+        except OSError:
+            return
+        label = str(f.relative_to(root)) if root in f.parents else str(f)
+        if allowed:
+            size += sz
+            gone.append(label)
+            if not dry_run:
+                try:
+                    f.unlink()
+                except OSError:
+                    pass
+        else:
+            pend_size += sz
+            pending.append(label)
+
     for root in roots:
         for f in sorted(root.rglob("*")):
             if not f.is_file() or f.suffix.lower() not in MEDIA_EXT or POST_DIR_NAME in f.relative_to(root).parts:
-                continue  # 投稿ごとのフォルダ(写し)は片づけない
+                continue  # 投稿ごとのフォルダ(写し)は、下の60日の決まりでだけ片づける
             try:
-                if _unneeded(f, root, used, now):
-                    size += f.stat().st_size
-                    gone.append(str(f.relative_to(root)))
-                    if not dry_run:
-                        f.unlink()
+                why = _unneeded(f, root, used, now)
             except OSError:
                 continue
-        if not dry_run:
+            if why == "work":
+                drop(f, root, True)
+            elif why == "unused":
+                old_enough = (now - f.stat().st_mtime) / 86400 >= 30  # 社長の確認前は、前の決まり(30日)のまま
+                drop(f, root, ok or old_enough)
+    originals, folders = _posted_plan(md)
+    for f in originals:
+        drop(f, md if md and md in f.parents else company.COMPANY_DIR, ok)
+    for d in folders:
+        for f in d.rglob("*"):
+            if f.is_file():
+                drop(f, md, ok)
+        if ok and not dry_run:
+            shutil.rmtree(d, ignore_errors=True)
+    if not dry_run:
+        for root in roots:
             for d in sorted((p for p in root.rglob("*") if p.is_dir()), key=lambda p: len(p.parts), reverse=True):
                 try:
                     d.rmdir()  # 空になったフォルダだけ消える
                 except OSError:
                     pass
     result = {"at": datetime.datetime.now().isoformat(timespec="seconds"), "count": len(gone),
-              "mb": round(size / 1e6, 1), "files": gone[:500], "dry_run": dry_run}
+              "mb": round(size / 1e6, 1), "files": gone[:500], "dry_run": dry_run,
+              "pending_count": len(pending), "pending_mb": round(pend_size / 1e6, 1), "confirmed": ok}
     if not dry_run:
         CLEAN_LOG.parent.mkdir(parents=True, exist_ok=True)
         CLEAN_LOG.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+        if not ok:  # 社長の確認用の一覧(会社のフォルダに置く。秘書ハブの自動保存で秘書にも届く)
+            prev = {"at": result["at"], "count": len(pending), "mb": result["pending_mb"],
+                    "how": "社長が「消してよい」と言ったら、秘書が data/media_cleanup_ok.json を作る。それまでは消さない",
+                    "files": pending[:2000]}
+            pp = company.COMPANY_DIR / CLEAN_PREVIEW_REL
+            pp.parent.mkdir(parents=True, exist_ok=True)
+            pp.write_text(json.dumps(prev, ensure_ascii=False, indent=1), encoding="utf-8")
     return result
+
+
+def _copy_of(md: Path, rel: str) -> Optional[Path]:
+    parts = rel[len("content/output/"):].split("/")
+    if not parts or not WEEK_RE.match(parts[0]):
+        return None
+    for mf in (md / parts[0] / POST_DIR_NAME).glob(f"**/{MANIFEST}"):
+        try:
+            files = json.loads(mf.read_text(encoding="utf-8")).get("files") or {}
+        except Exception:
+            continue
+        for fname, orig in files.items():
+            if orig == rel and (mf.parent / fname).is_file():
+                return mf.parent / fname
+    return None
 
 
 def safe_path(rel: str) -> Path:
@@ -508,6 +655,10 @@ def safe_path(rel: str) -> Path:
             return m
     if root != p and root not in p.parents:
         raise PermissionError("content/ の外のファイルは開けません")
+    if not p.is_file() and md and rel.startswith("content/output/"):
+        c = _copy_of(md, rel)  # 投稿済みで元を片づけたものは「投稿ごと」の写しを見せる(2026-11-29)
+        if c:
+            return c
     if not p.is_file():
         raise FileNotFoundError(rel)
     return p
