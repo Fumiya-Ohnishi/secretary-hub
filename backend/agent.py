@@ -657,9 +657,10 @@ def _stop_proc(proc):
             pass
 
 
-# 部署の作業のモデル(2026-11-24 社長が A: Claude の週の上限に毎週届くため)。
-# 基本は Sonnet。戦略の判断と新しい企画だけ Opus。.env の JOB_MODEL・JOB_MODEL_HEAVY で変えられる
-JOB_MODEL = os.getenv("JOB_MODEL", "").strip() or "sonnet"
+# 部署の作業のモデル。.env の JOB_MODEL・JOB_MODEL_HEAVY で変えられる
+# 2026-11-24 社長が A: 上限の節約で、まとめ役も Sonnet に → 2026-12-03 社長が A: 指示どおりにできず2〜3回言い直しが要ったので、
+# 各部署のまとめ役(指示を読んで進める本体)は Opus に戻す。手を動かす社員(サブエージェント)は Sonnet のまま
+JOB_MODEL = os.getenv("JOB_MODEL", "").strip() or "opus"
 JOB_MODEL_HEAVY = os.getenv("JOB_MODEL_HEAVY", "").strip() or "opus"
 NEW_IDEA_WORDS = ("企画案", "企画を", "週の企画", "テーマを決", "方向転換", "Phase", "月次", "戦略", "設計を作", "新しい企画")
 REDO_WORDS = ("直し", "差し戻", "書き出し", "やり直", "続き", "修正", "描き直", "書き直", "再依頼", "引き継ぎメモ", "記録", "集計", "写し")
