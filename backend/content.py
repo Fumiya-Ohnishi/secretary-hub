@@ -921,3 +921,98 @@ def set_scheduled(rel: str, date: str) -> dict:
     meta["scheduled"] = f"{date} {time_part}".strip()
     path.write_text(dump(meta, body))
     return _post(path)
+
+
+# ---------- リールの動画の点検(2026-12-08 社長「Instagram 用の動画が無い・見つからないリールは、下書きに戻して映像部に直させる」) ----------
+REEL_GUARD_FROM = "2026-12-08"  # Edits で2つの版を作るようにした日。これより前の予定のリールは見ない
+REEL_GUARD_FILE = Path(__file__).resolve().parent / "data" / "reel_guard.json"  # 下書きに戻して、まだ映像部に頼んでいない投稿
+
+
+def reel_video_problem(post: dict) -> str:
+    """Instagram のリールで、投稿する動画(Instagram 用の版 <名前>_igmusic.mp4)が無い・見つからないなら、その理由。問題が無ければ空"""
+    if post.get("platform") != "instagram" or post.get("format") != "reel":
+        return ""
+    vids = [m for m in post.get("media") or [] if m["kind"] == "video"]
+    ig = [m for m in vids if IG_MUSIC_MARK in Path(m["path"]).stem]
+    if not ig:
+        return ("Instagram 用の版(<名前>_igmusic.mp4)が assets にありません" if vids else "動画が assets にありません")
+    gone = [m["name"] for m in ig if not m.get("exists")]
+    return f"動画のファイルが見つかりません: {'・'.join(gone)}" if gone else ""
+
+
+def guard_reels(files: Optional[List[str]] = None) -> List[dict]:
+    """承認待ちのリールの動画を確かめ、問題があれば下書きに戻して理由を書く(品質管理に通さない)。戻した投稿を返し、REEL_GUARD_FILE に積む
+    files を渡すとそれだけ、無ければ先週〜来週の全部を見る"""
+    if files is None:
+        weeks = {current_week(i) for i in (-1, 0, 1)}
+        files = [str(p.relative_to(company.COMPANY_DIR)) for w in weeks for p in sorted((drafts_dir() / w).glob("[0-9]*.md"))]
+    out = []
+    for rel in files:
+        try:
+            path = company.COMPANY_DIR / rel
+            if not path.is_file() or "status: 承認待ち" not in path.read_text(encoding="utf-8")[:600]:
+                continue
+            post = _post(path)
+            if (post["scheduled"] or "")[:10] < REEL_GUARD_FROM:
+                continue
+            why = reel_video_problem(post)
+            if not why:
+                continue
+            meta, body = parse(path.read_text())
+            meta["status"] = "下書き"
+            body = body.rstrip() + f"\n\n## 秘書の点検({datetime.date.today():%m/%d})\n- 承認待ちから下書きに戻しました: {why}。映像部が直してから、品質管理部が点検し直す\n"
+            path.write_text(dump(meta, body))
+            out.append({"path": rel, "week": path.parent.name, "file": path.name, "title": post["title"][:40], "why": why})
+        except Exception as e:
+            print("リールの動画の点検に失敗:", rel, e)
+    if out:
+        try:
+            pend = json.loads(REEL_GUARD_FILE.read_text(encoding="utf-8")) if REEL_GUARD_FILE.exists() else []
+        except Exception:
+            pend = []
+        pend += [o for o in out if o["path"] not in {p["path"] for p in pend}]
+        REEL_GUARD_FILE.parent.mkdir(exist_ok=True)
+        REEL_GUARD_FILE.write_text(json.dumps(pend, ensure_ascii=False, indent=1), encoding="utf-8")
+    return out
+
+
+async def request_reel_fixes() -> int:
+    """下書きに戻したリールを、映像部のタスクにする(その投稿の工程の親の子に)。頼めた数を返す。Notion に届かなければ次の回にやり直す"""
+    if not REEL_GUARD_FILE.exists():
+        return 0
+    try:
+        pend = json.loads(REEL_GUARD_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return 0
+    if not pend:
+        return 0
+    tasks = await company.list_tasks()
+    left, n = [], 0
+    for p in pend:
+        title = f"{p['week']} {p['file']} のリール動画を直す(Instagram 用の版)"
+        try:
+            if any(t.get("title") == title and t.get("status") not in ("完了", "承認済み") for t in tasks):
+                continue  # もう頼んである
+            parent = next((t["key"] for t in tasks if "投稿づくり(" in (t.get("title") or "") and p["path"] in (t.get("note") or "")
+                           and t.get("status") not in ("完了", "承認済み")), "")
+            if not parent:  # 工程の親が見つからないときは、直しの親を作る(映像→品質管理の順に1つずつ頼むため)
+                parent = (await company.create_task(f"{p['week']} {p['file']} のリールを承認待ちに戻す", "秘書", datetime.date.today().isoformat(),
+                                                    status="進行中", note=f"{p['path']} を下書きに戻した: {p['why']}",
+                                                    next_action="秘書: 映像部→品質管理部の順に頼む"))["key"]
+            await company.create_task(
+                title, "映像", datetime.date.today().isoformat(), parent=parent,
+                note=(f"{p['path']}({p['title']})を承認待ちから下書きに戻しました: {p['why']}。"
+                      "playbooks/edits_reel.md の手順で Instagram 用(<名前>_igmusic.mp4)と TikTok・YouTube 用(<名前>.mp4)を書き出し、"
+                      "content/output/<週>/ に写して投稿ファイルの assets に2つとも書く。状態は下書きのまま(次に品質管理部が点検し直す)"),
+                next_action="映像: Instagram 用の版を書き出して assets に書く")
+            await company.create_task(  # 映像部の直しが終わったら、秘書が品質管理部に頼む(同じ親の次の子)
+                f"{p['week']} {p['file']} のリールを点検し直す(動画を直したあと)", "品質管理", datetime.date.today().isoformat(), parent=parent,
+                note=f"{p['path']}({p['title']})。映像部が Instagram 用の動画を直したあとに点検する。動画が assets にあり開けること・ほかの点検。合格なら承認待ちに",
+                next_action="品質管理: 映像部の直しが終わったら秘書が頼む")
+            n += 1
+        except Exception as e:
+            print("リールの直しを頼めませんでした:", p["path"], e)
+            left.append(p)
+    REEL_GUARD_FILE.write_text(json.dumps(left, ensure_ascii=False, indent=1), encoding="utf-8")
+    return n
+

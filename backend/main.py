@@ -289,6 +289,11 @@ async def media_loop():
                 r = await asyncio.to_thread(content.cleanup_media)
                 if r["count"]:
                     print(f"  いらない画像・動画 {r['count']} 件({r['mb']}MB)を片づけました(ドライブのゴミ箱で30日は戻せます)")
+            back = await asyncio.to_thread(content.guard_reels)  # Instagram 用の動画が無いリールは承認待ちから下書きに戻す(2026-12-08 社長)
+            if back:
+                print(f"  リールの動画が無い・見つからない投稿 {len(back)}本を下書きに戻しました:", "・".join(b["file"] for b in back))
+            if await content.request_reel_fixes():
+                print("  映像部にリールの直しを頼みました")
             await asyncio.to_thread(content.organize_posts)  # 投稿ごとのフォルダ(媒体別)に、使う画像・動画とキャプションを写す
             gone = await asyncio.to_thread(content.prune_local_media)  # 写し終わった古いものを Mac から消す
             if gone:
