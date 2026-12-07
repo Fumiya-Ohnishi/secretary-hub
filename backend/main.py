@@ -1268,7 +1268,7 @@ async def diagnostics():
         + (f" ・ 前回 {gs['last'][5:16].replace('T', ' ')}: {gs['detail']}" if gs.get("last") else ""),
         "GitHub にログインできているか確認(ターミナルで ai-company フォルダの git push が通るか)")
     waiting_reels = reels.pending()
-    scene_wait = f" ・ 場面のファイル待ち {len(reels.waiting_scene)}本({'、'.join(reels.waiting_scene[:3])})" if reels.waiting_scene else ""
+    scene_wait = f" ・ 場面・絵のファイル待ち {len(reels.waiting_scene)}本({'、'.join(reels.waiting_scene[:3])})" if reels.waiting_scene else ""
     add("reels", "リールの声入れ", not waiting_reels and not reels.last_error,
         ("すべて声入り" if not waiting_reels else f"声入り待ち {len(waiting_reels)}本" + (f"(止まっている理由: {reels.last_error})" if reels.last_error else "")) + scene_wait,
         "VOICEVOX を起動しておくと、15分以内に自動で声入りになります(Node.js と Google Chrome が必要)")
