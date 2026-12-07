@@ -10,6 +10,11 @@
 //   avatar … { x, y, w }  秘書を置く位置と幅(px)。省略すると秘書なし
 //   credit … 声を使うときは必須「VOICEVOX:冥鳴ひまり」(場面側で表示する)
 //   silent_ok … true なら VOICEVOX が無くても声なしで書き出す(テロップだけで成立する台本に限る)
+//
+// Edits で仕上げる用(2026-12-07 社長「テロップも Edits で。カット割りして渡した方が編集の道具をたくさん使える」):
+//   node tools/reel/render_record_reel.mjs <台本.json> <出力フォルダ> --cuts
+//   → テロップを消した絵(場面の #tele・.tele・[data-telop] を隠す)で、台本の1行=1カットの mp4(声つき)を cut_01.mp4… に、
+//     声だけの voice.wav、カットごとのテロップ・強調の語(**…**)・秒を cuts.json に書き出す。テロップは Edits で入れる
 import { chromium } from "playwright-core";
 import { makeWork } from "./tmpwork.mjs";
 import { readFileSync, writeFileSync, mkdirSync, existsSync, mkdtempSync } from "fs";
@@ -23,8 +28,10 @@ const HUB = process.env.HUB_URL || "http://localhost:8000";
 const MOOD_TONE = { normal: "", pleased: "joy", thinking: "soft", pouty: "serious", surprised: "excited" };
 const FPS = Number(process.env.REEL_FPS || 30);
 const INTRO = 0.1, GAP = 0.3, OUTRO = 1.2; // 2026-11-11: 冒頭の無音 0.4→0.1秒(3秒以内の離脱が50%以上だったため。0秒目から声)
-const [specPath, outPath] = process.argv.slice(2);
-if (!specPath || !outPath) { console.error("使い方: node tools/reel/render_record_reel.mjs <台本.json> <出力.mp4>"); process.exit(1); }
+const CUTS = process.argv.includes("--cuts");
+const [specPath, outArg] = process.argv.slice(2).filter((a) => a !== "--cuts");
+if (!specPath || !outArg) { console.error("使い方: node tools/reel/render_record_reel.mjs <台本.json> <出力.mp4>(Edits 用は <出力フォルダ> --cuts)"); process.exit(1); }
+const outPath = CUTS ? join(resolve(outArg), "_full_notelop.mp4") : outArg;
 const spec = JSON.parse(readFileSync(specPath, "utf-8"));
 const sceneUrl = pathToFileURL(resolve(dirname(resolve(specPath)), spec.scene)).href;
 const ffmpeg = process.env.FFMPEG || "ffmpeg";
@@ -91,6 +98,7 @@ scene.on("pageerror", (e) => console.error("場面のエラー:", e.message));
 await scene.goto(sceneUrl);
 await scene.evaluate(() => document.fonts.ready);
 await scene.evaluate(([s, t]) => window.sceneSetup(s, t), [spec, tl]);
+if (CUTS) await scene.addStyleTag({ content: "#tele, .tele, [data-telop] { visibility: hidden !important; }" }); // テロップは Edits で入れる
 for (let f = 0; f < frames; f++) {
   await scene.evaluate((x) => window.sceneFrame(x), f / FPS);
   await scene.screenshot({ path: join(work, "scene", `${String(f).padStart(5, "0")}.jpg`), type: "jpeg", quality: 90 });
@@ -132,3 +140,28 @@ args.push("-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "medium", "-crf",
 if (spawnSync(ffmpeg, args, { stdio: "inherit" }).status !== 0) throw new Error("ffmpeg で動画にできませんでした");
 spawnSync(ffmpeg, ["-y", "-loglevel", "error", "-i", resolve(outPath), "-ss", "0.6", "-frames:v", "1", resolve(outPath).replace(/\.mp4$/, "_cover.jpg")]);
 console.log(`\n完成: ${resolve(outPath)}(${duration.toFixed(1)}秒・声${voices ? "あり" : "なし"})`);
+
+// ---- 5. Edits 用: 1行=1カットに切り分ける ----
+if (CUTS) {
+  const dir = resolve(outArg);
+  const bounds = lines.map((l, i) => (i === 0 ? 0 : l.start - GAP / 2));
+  bounds.push(duration);
+  const cuts = [];
+  for (let i = 0; i < lines.length; i++) {
+    const file = `cut_${String(i + 1).padStart(2, "0")}.mp4`;
+    const a = bounds[i], b = bounds[i + 1];
+    const r = spawnSync(ffmpeg, ["-y", "-loglevel", "error", "-ss", a.toFixed(3), "-to", b.toFixed(3), "-i", resolve(outPath),
+      "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-r", String(FPS), "-c:a", "aac", "-b:a", "160k", join(dir, file)], { stdio: "inherit" });
+    if (r.status !== 0) throw new Error(`${file} を切り出せませんでした`);
+    const L = spec.lines[i], cap = L.caption ?? L.text;
+    cuts.push({ file, id: L.id ?? String(i + 1), start: +a.toFixed(3), end: +b.toFixed(3), sec: +(b - a).toFixed(3),
+      voice_from: +(lines[i].start - a).toFixed(3), voice_to: +(lines[i].end - a).toFixed(3),
+      telop: cap.replace(/\*\*/g, ""), emphasis: [...cap.matchAll(/\*\*(.+?)\*\*/g)].map((m) => m[1]), speech: L.speech ?? L.text,
+      img: L.img ?? null, tone: L.tone ?? null });
+  }
+  writeFileSync(join(dir, "voice.wav"), wav);
+  writeFileSync(join(dir, "cuts.json"), JSON.stringify({ title: spec.title ?? "", credit: spec.credit ?? "", fps: FPS, duration: +duration.toFixed(3),
+    note: "テロップ・強調・切り替え・効果音・BGM は Edits で入れる(ai-company/playbooks/edits_reel.md)。voice_from/voice_to はカットの頭からの声の秒", cuts }, null, 1));
+  console.log(`Edits 用: ${cuts.length}カット → ${dir}`);
+}
+
