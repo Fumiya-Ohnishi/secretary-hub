@@ -199,7 +199,7 @@ def _job_prompt(job: dict) -> str:
     if job["department"] == "映像":  # 2026-12-08 社長 B(P-128): Instagram のリールは Edits で仕上げる
         lines.append("※ Instagram のリールは Edits で仕上げる(playbooks/edits_reel.md。2026-12-08 社長 P-128。12/9 以降に出す分から)。"
                      "Edits が開いていなければ、報告の「## 社長への確認」に「Edits を開いてください」と書いて止める。"
-                     "書き出した Edits 版を投稿ファイルの assets の先頭に書き、前の版は外す")
+                     "書き出した2つの版(Instagram 用 <名前>_igmusic.mp4 と TikTok・YouTube 用 <名前>.mp4)を両方とも投稿ファイルの assets に書き、前の版は外す(秘書ハブは名前の _igmusic で見分け、Instagram の投稿には Instagram 用だけ、TikTok・YouTube には もう一方を出す)")
     lines += ["", "## 守ること",
               "- CLAUDE.md(就業規則)と playbooks/learned_rules.md に従う。成果物は所定のフォルダに保存する(投稿セットは playbooks/post_format.md の形式)",
               "- 外部への投稿・申請・購入・ログインはしない。承認済み・差し戻しにはしない(承認は社長だけ)",
