@@ -16,6 +16,7 @@ import company
 WEEK = "2026-50"
 DONE_FILE = Path(__file__).resolve().parent / "data" / "rebuild_2026-50.done"
 CLOSE = ("T-943", "T-944", "T-945", "T-946", "T-947", "T-948", "T-952", "T-953", "T-954")
+CLOSE_TREES = ("T-885", "T-891", "T-943", "T-952")  # 前の「緊急仕上げ」と工程。子・孫(続き・社長への確認)もまとめて締める
 DESIGN_DIR = "strategy/proposals/2026-12-08_50週の作り直し"
 ACCOUNTS = {"main": ("セナ", 101), "sub": ("段取りおばけ", 201)}
 
@@ -88,9 +89,19 @@ async def run_once() -> dict:
     import scheduler
     tasks = await company.list_tasks()
     by_id = {t.get("id"): t for t in tasks}
-    for tid in CLOSE:
-        t = by_id.get(tid)
-        if t and t.get("status") not in ("完了", "承認済み"):
+    by_key = {t["key"]: t for t in tasks}
+    close = [by_id[i] for i in CLOSE if i in by_id]
+    stack = [by_id[i] for i in CLOSE_TREES if i in by_id]
+    while stack:
+        t = stack.pop()
+        close.append(t)
+        stack += [by_key[k] for k in t.get("children") or [] if k in by_key and by_key[k] not in close]
+    seen = set()
+    for t in close:
+        if t["key"] in seen:
+            continue
+        seen.add(t["key"])
+        if t.get("status") not in ("完了", "承認済み"):
             await company.update_task(t["key"], status="完了", next_action="なし(作り直しに置き換え)",
                                       append_note="12/08 社長 P-129: 50週の 12/9〜の投稿を目標から1から作り直すため、この工程は締めた(新しい親「50週 12/9〜の投稿を目標から作り直す」)")
     gone = delete_posts()
