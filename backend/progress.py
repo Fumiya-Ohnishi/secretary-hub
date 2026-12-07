@@ -132,23 +132,26 @@ async def check(key: str, tasks: Optional[List[dict]] = None, notify: bool = Tru
                 pass
         return {"root": root.get("id"), "ready": False, "left": left}
     review = [t for t in family if t.get("status") == "承認待ち" or (t is not root and _is_president_step(t))]
-    new_status = "承認待ち" if review else "完了"
+    # 親(まとめ役)そのものは承認待ちにしない。社長が見る中身は子の承認待ちのカードにある(2026-12-07 社長
+    # 「確認する要素のない承認カードができる」)。子に承認待ちが残る間は「進行中」+次の一手、全部済んだら「完了」
+    # 部署が親そのものの成果物(企画書など)を承認待ちにしたものは、そのまま社長の承認を待つ。
+    # 秘書が締めくくりで承認待ちにしただけの親(次の一手が下の決まり文句)は、まとめ役なので外す
+    own = root.get("status") == "承認待ち" and not (root.get("next_action") or "").startswith(("社長: 承認待ちの中身を見て承認", "社長: 子の承認待ち"))
+    kids = [t for t in review if t is not root]
+    new_status = "承認待ち" if own else ("進行中" if kids else "完了")
     review_ids = sorted(t["key"] for t in review)
     told = state.get(root["key"])
-    if told is not None and not (set(review_ids) - set(told)):
-        return {"root": root.get("id"), "ready": True, "already": True}  # 同じ内容で2回知らせない(承認しただけ等)
-    if len(family) > 1 and root.get("status") not in ("完了", "承認済み"):
+    nxt = (root.get("next_action") or "社長: 中身を見て承認") if own else ("社長: 子の承認待ち " + "・".join((t.get("id") or "") for t in kids[:5]) + " を見て承認") if kids else "なし(完了)"
+    if len(family) > 1 and root.get("status") != "承認済み" and (root.get("status") != new_status or (root.get("next_action") or "") != nxt):
         try:
-            nxt = "社長: 承認待ちの中身を見て承認" if review else "なし(完了)"
             await company.update_task(root["key"], status=new_status if root.get("status") != new_status else None,
-                                      next_action=nxt, append_note="子のタスクが全部終わり、社長に見せられる状態になった(秘書が進行表で確認)")
+                                      next_action=nxt, append_note=None if told is not None else "子のタスクが全部終わり、社長に見せられる状態になった(秘書が進行表で確認)")
         except Exception:
             pass
-    elif len(family) > 1 and "子の残り" in (root.get("next_action") or ""):  # 先に承認した親: 「子の残り」の書きかけを直す
-        try:
-            await company.update_task(root["key"], next_action="なし(子のタスクも全部終わった)" if not review else "社長: 承認待ちの中身を見て承認")
-        except Exception:
-            pass
+    if told is not None and not (set(review_ids) - set(told)):
+        state[root["key"]] = review_ids
+        _save(state)
+        return {"root": root.get("id"), "ready": True, "already": True}  # 同じ内容で2回知らせない(承認しただけ等)
     state[root["key"]] = review_ids
     _save(state)
     if notify:

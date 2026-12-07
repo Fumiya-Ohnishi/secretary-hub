@@ -584,6 +584,13 @@ def add_account_set(body: AccountSetIn):
         return err(e, 400)
 
 
+@app.get("/api/ig/carousel_diag")
+def ig_carousel_diag():
+    """カルーセルの数字が全部0のときの聞き直しの記録(2026-12-07。取り込みの不具合の原因を確かめる)"""
+    import instagram_api
+    return {"items": instagram_api.carousel_diag()}
+
+
 @app.get("/api/goals")
 def get_goals(month: str = "", week: str = "", account: str = "main"):
     """目標タブ: 月・週の目標と実績・PDCA・施策の効き目(data/goals/。2026-12-07 社長 A)"""

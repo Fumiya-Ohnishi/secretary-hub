@@ -229,11 +229,12 @@ async def me(account: str = "main") -> dict:
 MEDIA_METRICS = ["views", "reach", "saved", "shares", "total_interactions"]
 
 
-async def my_media(account: str = "main", limit: int = 25) -> List[dict]:
+async def my_media(account: str = "main", limit: int = 50) -> List[dict]:
     """自社アカウントの最近の投稿と、投稿ごとの数字(取れない指標は空のまま)"""
     uid = await my_ig_id(account)
     d = await _get(f"{uid}/media", {"fields": "id," + MEDIA_FIELDS, "limit": limit}, account=account)
-    out = []
+    out, retries = [], 0
+    recent = (datetime.date.today() - datetime.timedelta(days=10)).isoformat()
     for m in d.get("data", []):
         row = {"media_id": m["id"], "posted_at": (m.get("timestamp") or "")[:10], **_media(m)}
         metrics = list(MEDIA_METRICS)
@@ -254,9 +255,79 @@ async def my_media(account: str = "main", limit: int = 25) -> List[dict]:
                 metrics = [x for x in metrics if x not in bad]
                 if not metrics:
                     break
+        if row.get("kind") == "カルーセル" and not any(vals.get(k) for k in MEDIA_METRICS) \
+                and row["posted_at"] >= recent and retries < 6:  # Meta の回数の上限(1時間に約200回)を超えないよう、1回に6本まで
+            retries += 1
+            # 2026-12-07 社長「カルーセルの保存の取り込みも早く直して」: カルーセルだけ全部0で入る(画面では1以上・T-807 A)。
+            # 別の聞き方で取り直し、一番大きい値を使う。Meta の答えはそのまま診断のファイルに残す(原因を確かめるため)
+            alt = await _carousel_retry(m["id"], account)
+            for k in MEDIA_METRICS:
+                v = alt["best"].get(k)
+                if v is not None and (vals.get(k) is None or v > (vals.get(k) or 0)):
+                    vals[k] = v
+            _diag(account, {"media_id": m["id"], "posted_at": row["posted_at"], "url": row.get("url"), "first": dict(vals), **alt})
         row.update({k: vals.get(k) for k in MEDIA_METRICS})
         out.append(row)
     return out
+
+
+def _num(v):
+    if isinstance(v, dict):
+        v = v.get("value")
+    return v if isinstance(v, (int, float)) else None
+
+
+async def _carousel_retry(media_id: str, account: str) -> dict:
+    """カルーセルの数字を3通りで聞き直す: ①指標を1つずつ ②期間 lifetime を明示 ③投稿の項目 insights として"""
+    raw, best = {}, {}
+
+    def keep(name, v):
+        v = _num(v)
+        if v is not None and v > (best.get(name) or 0):
+            best[name] = v
+        elif v is not None and name not in best:
+            best[name] = v
+
+    for k in MEDIA_METRICS:
+        for label, params in ((f"one:{k}", {"metric": k}), (f"lifetime:{k}", {"metric": k, "period": "lifetime"})):
+            try:
+                d = await _get(f"{media_id}/insights", params, account=account)
+                raw[label] = d.get("data")
+                for it in d.get("data", []):
+                    keep(it.get("name"), (it.get("values") or [{}])[0].get("value") if it.get("values") else (it.get("total_value") or {}).get("value"))
+            except IGError as e:
+                raw[label] = f"error: {e}"
+    try:
+        d = await _get(media_id, {"fields": "like_count,comments_count,media_product_type,is_shared_to_feed,"
+                                            "children{media_type},insights.metric(" + ",".join(MEDIA_METRICS) + ")"}, account=account)
+        raw["fields"] = d
+        for it in ((d.get("insights") or {}).get("data") or []):
+            keep(it.get("name"), (it.get("values") or [{}])[0].get("value") if it.get("values") else (it.get("total_value") or {}).get("value"))
+    except IGError as e:
+        raw["fields"] = f"error: {e}"
+    return {"best": best, "raw": raw}
+
+
+DIAG = DATA_DIR / "ig_carousel_diag.json"
+
+
+def _diag(account: str, entry: dict):
+    """カルーセルの聞き直しの記録(直近40件)。秘書ハブの /api/ig/carousel_diag で見られる"""
+    try:
+        d = json.loads(DIAG.read_text()) if DIAG.exists() else []
+    except Exception:
+        d = []
+    entry = {"at": datetime.datetime.now().isoformat(timespec="seconds"), "account": account, **entry}
+    d = [x for x in d if not (x.get("media_id") == entry["media_id"] and x.get("at", "")[:10] == entry["at"][:10])] + [entry]
+    DATA_DIR.mkdir(exist_ok=True)
+    DIAG.write_text(json.dumps(d[-40:], ensure_ascii=False, indent=1))
+
+
+def carousel_diag() -> list:
+    try:
+        return json.loads(DIAG.read_text())
+    except Exception:
+        return []
 
 
 def username_from(url: str) -> str:
