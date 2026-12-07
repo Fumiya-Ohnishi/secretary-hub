@@ -1096,8 +1096,17 @@ TONES = {
 VOICE_INTONATION = float(os.environ.get("VOICE_INTONATION", "1.3") or 1.3)
 
 
+# 行ごとに声の調子(高さ・抑揚・音量)を変えない(2026-12-07 社長「早口はいいけど、音声のトーンを変えるのはやめよう。聞きにくい」P-111)。
+# 台本の tone は使わず、速さ・高さ・抑揚・音量を全部の行で同じにする(速さは今の既定 1.1 のまま)。.env の VOICE_TONES=1 で前のやり方に戻せる
+VOICE_TONES = os.environ.get("VOICE_TONES", "").strip() in ("1", "true", "yes")
+
+
 def apply_tone(query: dict, tone: str, text: str) -> dict:
-    query.update(TONES.get(tone or "", TONES[""]))
+    base = TONES.get(tone or "", TONES[""])
+    if VOICE_TONES:
+        query.update(base)
+    else:
+        query.update(TONES[""])
     query["intonationScale"] = min(2.0, query["intonationScale"] * VOICE_INTONATION)
     t = text.strip()
     phrases = query.get("accent_phrases") or []
@@ -1111,7 +1120,7 @@ def apply_tone(query: dict, tone: str, text: str) -> dict:
                 if m.get("pitch", 0) > 0:
                     m["pitch"] -= 0.06
     # 「!」は勢いをつける
-    if t.endswith(("!", "！")):
+    if t.endswith(("!", "！")) and VOICE_TONES:
         query["intonationScale"] = min(2.0, query["intonationScale"] + 0.15)
         query["volumeScale"] = query.get("volumeScale", 1.0) * 1.05
     # 問いかけは語尾を上げる
