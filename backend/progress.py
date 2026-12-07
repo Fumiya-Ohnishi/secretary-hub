@@ -76,6 +76,25 @@ def _running_keys() -> set:
         return set()
 
 
+def _waiting_posts(family) -> list:
+    """家族のタスクの備考に書いた「承認待ちの投稿」のうち、まだ承認待ちのもの"""
+    import agent
+    import content
+    out = []
+    for t in family:
+        note = t.get("note") or ""
+        if agent.WAIT_MARK not in note:
+            continue
+        for f in note.rsplit(agent.WAIT_MARK, 1)[1].split("]")[0].split(","):
+            f = f.strip()
+            try:
+                if f and f not in out and content.parse((company.COMPANY_DIR / f).read_text(encoding="utf-8"))[0].get("status") == "承認待ち":
+                    out.append(f)
+            except Exception:
+                pass
+    return [f.rsplit("/", 1)[-1] for f in out]
+
+
 async def check(key: str, tasks: Optional[List[dict]] = None, notify: bool = True) -> dict:
     """key のタスクが属する親(根)を見て、全部終わっていれば締めくくって社長に知らせる。結果を返す"""
     if not key or key.startswith(("meeting:", "routine:")):
@@ -164,9 +183,12 @@ async def check(key: str, tasks: Optional[List[dict]] = None, notify: bool = Tru
             if mine:
                 head += "あとは社長の番(" + "・".join(t.get("title", "").split(": ")[-1][:20] for t in mine[:3]) + ")です。"
             lines = [head]
+            posts = _waiting_posts(family)  # 部署のタスクは完了にして、承認は投稿タブでする(2026-12-08)
             if review:
                 lines.append("見てほしいもの: " + "、".join(f"{t.get('id')} {t.get('title', '')[:40]}" for t in review[:6]))
-            else:
+            if posts:
+                lines.append(f"投稿タブの承認待ち: {len(posts)}本(" + "、".join(posts[:6]) + ")")
+            if not review and not posts:
                 lines.append("社長に見ていただくものはありません(結果は作業ログ)。")
             scheduler.notify("仕上がりました", "\n".join(lines), "done")
         except Exception:

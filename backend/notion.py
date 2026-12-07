@@ -39,8 +39,16 @@ class NotionError(Exception):
 
 async def _req(method: str, path: str, json: Optional[dict] = None, params: Optional[dict] = None) -> dict:
     headers = {"Authorization": f"Bearer {token()}", "Notion-Version": VERSION, "Content-Type": "application/json"}
-    async with httpx.AsyncClient(timeout=20) as client:
-        r = await client.request(method, f"{API}{path}", headers=headers, json=json, params=params)
+    for attempt in range(5):  # 429(混み合い)は少し待って やり直す(2026-12-08: 起票が途中で止まったため)
+        async with httpx.AsyncClient(timeout=20) as client:
+            r = await client.request(method, f"{API}{path}", headers=headers, json=json, params=params)
+        if r.status_code != 429 or attempt == 4:
+            break
+        try:
+            wait = float(r.headers.get("Retry-After") or 0)
+        except ValueError:
+            wait = 0
+        await asyncio.sleep(min(max(wait, 2 ** attempt), 30))
     if r.status_code >= 400:
         try:
             msg = r.json().get("message", r.text)

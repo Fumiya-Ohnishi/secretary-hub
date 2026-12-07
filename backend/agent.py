@@ -428,8 +428,9 @@ def decide_task_status(job: dict, files: List[str]) -> tuple:
                     waiting.append(f)
             except Exception:
                 pass
-    if waiting:  # どの投稿かを残す: 社長が投稿を承認したら、秘書がこのタスクを締める(tidy_tasks)
-        return "承認待ち", f"作業完了。承認待ちの投稿 {len(waiting)}本(投稿タブで確認・承認は社長){WAIT_MARK}{', '.join(waiting)}]"
+    if waiting:  # タスクは完了にし、どの投稿かを残す(承認は投稿タブだけ。2026-12-08 社長「確認が必要のない承認カードができる」)。
+        # 社長が投稿を差し戻したら、秘書がこのタスクを未着手に戻す(tidy_tasks)
+        return "完了", f"作業完了。承認待ちの投稿 {len(waiting)}本(投稿タブで確認・承認は社長){WAIT_MARK}{', '.join(waiting)}]"
     if job.get("asked_tasks"):  # 社長への確認は子のタスク(確認待ち)。親は答えが出て続きが終わるまで締めない(2026-11-15 社長)
         return "進行中", f"作業は一区切り。社長への確認 {'・'.join(job['asked_tasks'])}(確認待ち)の答えを待って続ける"
     # 2026-11-15 社長「確認は無いと出ているのに確認タスクができる」: 依頼文の言葉だけで確認待ちにしない。
@@ -471,33 +472,36 @@ async def tidy_tasks() -> dict:
                     await progress.check(t["key"])
             except Exception:
                 pass
-    # 承認待ちのタスク: 社長が投稿タブで投稿を承認・差し戻ししたら、タスクも締める(2026-12-08 社長「承認待ちのタスクが消えない」)
+    # 投稿を承認待ちにした部署のタスク(2026-12-08 社長「確認が必要のない承認カードができる」): 承認は投稿タブだけでする。
+    # タスクは完了にしておき、社長が投稿を差し戻したら未着手に戻して直しを頼む。前の決まりで承認待ちにしたタスクも完了にする
+    recent = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=14)).isoformat()
     for t in data["tasks"]:
-        if t.get("status") != "承認待ち" or t.get("assignee") == "社長" or t["key"] in running or t.get("id") in week_tasks:
+        st = t.get("status")
+        if st not in ("承認待ち", "完了") or t.get("assignee") == "社長" or t["key"] in running or t.get("id") in week_tasks:
             continue
         note = t.get("note") or ""
+        if "承認待ちの投稿" not in note or (st == "完了" and (WAIT_MARK not in note or (t.get("edited") or "") < recent)):
+            continue
         paths = []
         if WAIT_MARK in note:
             paths = [x.strip() for x in note.rsplit(WAIT_MARK, 1)[1].split("]")[0].split(",") if x.strip()]
         elif latest.get(t["key"]):
             paths = [f for f in latest[t["key"]].get("changed_files") or [] if POST_FILE_RE.match(f)]
-        states = {}
+        back = []
         for f in paths:
             try:
-                states[f] = content.parse((company.COMPANY_DIR / f).read_text(encoding="utf-8"))[0].get("status", "")
+                if content.parse((company.COMPANY_DIR / f).read_text(encoding="utf-8"))[0].get("status", "") == "差し戻し":
+                    back.append(Path(f).name)
             except Exception:
-                states[f] = "見つからない"
-        if not states or "承認待ち" in states.values():
-            continue
-        back = [Path(f).name for f, st in states.items() if st == "差し戻し"]
+                pass
         try:
             if back:
                 await company.update_task(t["key"], status="未着手", next_action="秘書: 差し戻しの直しを部署に頼む",
                                           append_note=f"社長が投稿を差し戻した: {'・'.join(back)}。直してから承認待ちに戻す({datetime.datetime.now():%m/%d %H:%M} 秘書が整理)")
                 changed["未着手"] += 1
-            else:
-                await company.update_task(t["key"], status="完了", next_action="なし",
-                                          append_note=f"社長が投稿を承認した({datetime.datetime.now():%m/%d %H:%M} 秘書が整理)")
+            elif st == "承認待ち":
+                await company.update_task(t["key"], status="完了", next_action="なし(投稿の承認は投稿タブ)",
+                                          append_note=f"投稿の承認は投稿タブでするので、タスクは完了にした({datetime.datetime.now():%m/%d %H:%M} 秘書が整理)")
                 changed["完了"] += 1
                 import progress
                 await progress.check(t["key"])
