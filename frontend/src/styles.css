@@ -859,7 +859,7 @@ select.status-sel { color-scheme: dark; }
 .fp-bub { position: absolute; top: 52px; left: 50%; transform: translateX(-50%); background: #fff; color: #22325A; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 8px; white-space: nowrap; z-index: 2; pointer-events: none; }
 [data-look="future"] .fp-bub { background: rgba(0,229,255,.14); color: var(--accent2); border: 1px solid var(--accent); border-radius: 3px; }
 .fp-flow { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: visible; }
-.fp-line { stroke: rgba(185,189,250,.22); stroke-width: 3; stroke-dasharray: 8 7; fill: none; }
+.fp-line { stroke: rgba(185,189,250,.45); stroke-width: 3; stroke-dasharray: 8 7; fill: none; }
 .fp-flow .live .fp-line { stroke: var(--accent); animation: fp-dash 1s linear infinite; }
 [data-look="future"] .fp-flow .live .fp-line { filter: drop-shadow(0 0 4px var(--accent)); }
 @keyframes fp-dash { to { stroke-dashoffset: -15; } }

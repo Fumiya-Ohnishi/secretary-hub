@@ -271,7 +271,10 @@ async def advance() -> List[dict]:
                 await company.update_task(t["key"], status="進行中",
                                           append_note=f"{today:%m/%d} 秘書が自動で{t['assignee']}部に依頼")
                 qa_step = any(pt.get("assignee") == "品質管理" for pn, pt in steps if pn > n)
-                job = agent.start_job(t["assignee"], f"{t['title']}。{instruction}(期限 {due or 'なし'})", t["title"], t["key"], qa_step=qa_step)
+                prev = [pt.get("assignee") for pn, pt in steps if pn < n]
+                nxt = [pt.get("assignee") for pn, pt in steps if pn > n]
+                job = agent.start_job(t["assignee"], f"{t['title']}。{instruction}(期限 {due or 'なし'})", t["title"], t["key"], qa_step=qa_step,
+                                      flow_from=prev[-1] if prev else None, flow_to=nxt[0] if nxt else None)
                 started.append({"task": t["id"], "title": t["title"], "department": t["assignee"], "job": job["id"]})
             break  # 1つのプランは先頭の未完了工程だけを見る
     started += await _advance_trees(tasks, running_keys | {st.get("key") for st in started}, today)
@@ -329,7 +332,11 @@ async def _advance_trees(tasks: List[dict], running_keys: set, today: datetime.d
             await company.update_task(t["key"], status="進行中", next_action=f"{t['assignee']}部が作業中",
                                       append_note=f"{today:%m/%d} 秘書が親 {parent.get('id', '')} の順番で{t['assignee']}部に自動で依頼")
             qa_step = any(by_key[k].get("assignee") == "品質管理" and by_key[k].get("status") not in DONE for k in parent["children"] if k in by_key and k != t["key"])
-            job = agent.start_job(t["assignee"], instr, t["title"], t["key"], qa_step=qa_step)
+            i = kids.index(t)
+            done_before = [k.get("assignee") for k in kids[:i] if k["status"] in DONE and k.get("assignee") != t.get("assignee")]
+            after = [k.get("assignee") for k in kids[i + 1:] if k.get("assignee") != t.get("assignee")]
+            job = agent.start_job(t["assignee"], instr, t["title"], t["key"], qa_step=qa_step,
+                                  flow_from=done_before[-1] if done_before else None, flow_to=after[0] if after else None)
             started.append({"task": t["id"], "key": t["key"], "title": t["title"], "department": t["assignee"], "job": job["id"]})
             busy += 1
             break

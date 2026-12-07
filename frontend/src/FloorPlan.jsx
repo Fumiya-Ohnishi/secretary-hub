@@ -3,12 +3,12 @@ import { getKnowledge, getMeetings, startMeeting } from "./api.js";
 
 /* フロア図(平面): いま会社がどう動いているかを確かめる画面
  * ・部屋ごとの看板(状態・今の仕事・進み具合・止まっている)
- * ・仕事の流れ(企画→ライティング→デザイン→品質管理→秘書室)。動いている区間を書類が流れる
+ * ・仕事の流れ: 作業中の仕事だけ、同じ親タスクの前の工程の部署 → 今の部署(書類が流れる)、今の部署 → 次の工程の部署(点線)を引く
+ *   (2026-12-07 社長「流れが無いはずの所に線があり、線が動いていない」: 決まった5部署を常につないでいたのをやめた)
  * ・社員を押すと名刺(性格・今していること・実績・この部署に頼む) */
 
 const ORDER = ["秘書室", "経営戦略部", "収益化部", "企画編集部", "ライティング部", "デザイン部", "画像制作部", "映像制作部",
   "SNS運用部", "品質管理部", "データ分析部", "経理・税務部", "広報部", "人事部"];
-const FLOW = ["企画編集部", "ライティング部", "デザイン部", "品質管理部", "秘書室"];
 const COLORS = { 秘書室: "#9aa0f5", 経営戦略部: "#5aa7e8", 収益化部: "#e8b84e", 企画編集部: "#e58a5e", ライティング部: "#c690de", デザイン部: "#ec7fa3",
   画像制作部: "#4fc7b2", 映像制作部: "#8090f2", SNS運用部: "#4bb6e6", 品質管理部: "#e86e6e", データ分析部: "#7cc977",
   経理・税務部: "#d0b25c", 広報部: "#f08ac0", 人事部: "#6cc3a8" };
@@ -69,22 +69,47 @@ export default function FloorPlan({ data, onOpenDept, focusName, onOpenLibrary }
   const hold = async (kind) => { try { await startMeeting(kind, topic); setTopic(""); getMeetings().then(setMt); } catch (e) {} };
   const [card, setCard] = useState(focusName || null);
   const wrap = useRef(null), refs = useRef({});
-  const [pts, setPts] = useState([]);
   const { job, stop } = useMemo(() => deptState(data), [data]);
   const rec = useMemo(() => records(data), [data]);
   const depts = ORDER.filter((d) => data.departments[d]).concat(Object.keys(data.departments).filter((d) => !ORDER.includes(d)));
   const info = Object.fromEntries(depts.flatMap((d) => data.departments[d].map((m) => [m.name, { m, d }])));
 
-  // 流れの線: 部屋の中心をつなぐ(画面の大きさが変わったら測り直す)
+  // 流れの線: 作業中の仕事の「前の工程 → 今」「今 → 次の工程」だけ
+  const flows = useMemo(() => {
+    const out = [], seen = new Set();
+    for (const j of data.jobs || []) {
+      if (j.status !== "running") continue;
+      const here = full(j);
+      const add = (a, b, live) => { const k = `${a}>${b}`; if (a && b && a !== b && !seen.has(k)) { seen.add(k); out.push({ a, b, live }); } };
+      add(j.flow_from, here, true);
+      add(here, j.flow_to, false);
+    }
+    return out;
+  }, [data]);
+  const [boxes, setBoxes] = useState({});
   useLayoutEffect(() => {
     const measure = () => {
       const box = wrap.current?.getBoundingClientRect(); if (!box) return;
-      setPts(FLOW.map((d) => { const r = refs.current[d]?.getBoundingClientRect(); return r ? { d, x: r.left - box.left + r.width / 2, y: r.top - box.top + r.height / 2 } : null; }));
+      const b = {};
+      for (const [d, el] of Object.entries(refs.current)) {
+        const r = el?.getBoundingClientRect(); if (r) b[d] = { x: r.left - box.left, y: r.top - box.top, w: r.width, h: r.height };
+      }
+      setBoxes(b);
     };
     measure();
-    const ro = new ResizeObserver(measure); if (wrap.current) ro.observe(wrap.current);
+    const ro = new ResizeObserver(measure);
+    if (wrap.current) ro.observe(wrap.current);
+    Object.values(refs.current).forEach((el) => el && ro.observe(el));  // 部屋の高さが変わっても測り直す
     return () => ro.disconnect();
-  }, [depts.length]);
+  }, [depts.length, flows.length]);
+  // 部屋の中心どうしを結ぶ線のうち、部屋の外に出ている所だけ(部屋の縁から縁へ)
+  const edge = (r, dx, dy) => { const k = Math.min(dx ? (r.w / 2 + 6) / Math.abs(dx) : Infinity, dy ? (r.h / 2 + 6) / Math.abs(dy) : Infinity); return [r.x + r.w / 2 + dx * k, r.y + r.h / 2 + dy * k]; };
+  const lineOf = (a, b) => {
+    const A = boxes[a], B = boxes[b]; if (!A || !B) return null;
+    const dx = B.x + B.w / 2 - (A.x + A.w / 2), dy = B.y + B.h / 2 - (A.y + A.h / 2);
+    const [x1, y1] = edge(A, dx, dy), [x2, y2] = edge(B, -dx, -dy);
+    return `M${x1},${y1} L${x2},${y2}`;
+  };
 
   const counts = { run: 0, stop: 0, idle: 0 };
   depts.forEach((d) => { const s = job[d] ? "run" : stop[d] ? "stop" : (data.departments[d].some((m) => data.members[m.name]?.state === "working") ? "run" : "idle"); counts[s]++; });
@@ -100,12 +125,11 @@ export default function FloorPlan({ data, onOpenDept, focusName, onOpenLibrary }
       </div>
       <svg className="fp-flow" width="100%" height="100%" aria-hidden="true">
         <defs><marker id="fp-ar" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6" fill="var(--accent)" /></marker></defs>
-        {pts.slice(0, -1).map((a, i) => {
-          const b = pts[i + 1]; if (!a || !b) return null;
-          const live = job[a.d] || job[b.d];
-          const d = `M${a.x},${a.y} L${b.x},${b.y}`;
+        {flows.map(({ a, b, live }) => {
+          const d = lineOf(a, b); if (!d) return null;
           return (
-            <g key={i} className={live ? "live" : ""}>
+            <g key={`${a}>${b}`} className={live ? "live" : "next"}>
+              <title>{live ? `${a} → ${b}(受け渡し済み・作業中)` : `${a} → ${b}(次の工程)`}</title>
               <path d={d} className="fp-line" markerEnd="url(#fp-ar)" />
               {live && <rect className="fp-doc" width="14" height="18" x="-7" y="-9" rx="2"><animateMotion dur="2.6s" repeatCount="indefinite" path={d} /></rect>}
             </g>
