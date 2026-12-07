@@ -633,3 +633,63 @@ def summary() -> dict:
     return {"auto": s["auto"], "times": s["times"], "next": nxt, "unread": notifications(unread_only=True),
             "weekdays_only": s.get("weekdays_only", True), "off_today": is_off_day(),
             "routines": [{"title": r["title"], "when": f"平日 毎日 {r['time']}" if r.get("daily") else f"{'毎月第1' if r.get('first_week') else '毎週'}{wd[r['weekday']]}曜 {r['time']}", "on": s.get("routines", True)} for r in ROUTINES]}
+
+
+# ---------- 社長の番から逆算して、前の部署の工程の期限をそろえる(2026-12-08 社長 C) ----------
+ALIGN_FILE = DATA_DIR / "align_warned.json"
+
+
+def _day_before(d: datetime.date) -> datetime.date:
+    return d - datetime.timedelta(days=1)
+
+
+def _chains(tasks: List[dict]) -> List[List[dict]]:
+    """工程の並び: 逆算プランは工程の順、親の木は子を期限の早い順"""
+    by_key = {t["key"]: t for t in tasks}
+    out, in_plan = [], set()
+    for p in _load(PLANS_FILE, {}).values():
+        steps = [by_key[st["key"]] for st in sorted(p["steps"], key=lambda x: x["n"]) if st["key"] in by_key]
+        in_plan |= {t["key"] for t in steps}
+        if steps:
+            out.append(steps)
+    for parent in tasks:
+        if parent.get("children") and parent.get("status") not in ("完了", "承認済み") and parent["key"] not in in_plan:
+            kids = [by_key[k] for k in parent["children"] if k in by_key]
+            out.append(sorted(kids, key=lambda t: ((t.get("due") or "9999")[:10], t.get("id") or "")))
+    return out
+
+
+async def align_dues(tasks: Optional[List[dict]] = None) -> dict:
+    """社長の番(承認・投稿など)の期限 D の前にある部署の工程は、期限を D の前日までに引き寄せる(社長に前日までに回ってくるように)。
+    社長の番の期限が明日までなのに前の工程が終わっていなければ、1日1回だけ社長に「間に合わない見込み」と知らせる"""
+    import agent
+    tasks = tasks if tasks is not None else await company.list_tasks()
+    today = datetime.date.today()
+    moved, warned = [], []
+    seen = _load(ALIGN_FILE, {})
+    for chain in _chains(tasks):
+        for i, boss in enumerate(chain):
+            if boss.get("assignee") != "社長" or boss.get("status") in DONE or not (boss.get("due") or "")[:4].isdigit():
+                continue
+            d = datetime.date.fromisoformat(boss["due"][:10])
+            limit = max(_day_before(d), today)
+            before = [t for t in chain[:i] if t.get("status") not in DONE and t.get("assignee") in agent.DEPT_FULL and t.get("assignee") != "社長"]
+            for t in before:
+                due = (t.get("due") or "")[:10]
+                if not due or due > limit.isoformat():
+                    try:
+                        await company.update_task(t["key"], due=limit.isoformat(),
+                                                  append_note=f"{today:%m/%d} 秘書が期限を {limit:%m/%d} に前倒し(社長の番 {boss.get('id', '')} の期限 {d:%m/%d} の前日までに回すため)")
+                        t["due"] = limit.isoformat()
+                        moved.append(t.get("id"))
+                    except Exception:
+                        pass
+            if before and d <= today + datetime.timedelta(days=1) and seen.get(boss["key"]) != today.isoformat():
+                seen[boss["key"]] = today.isoformat()
+                warned.append(boss)
+    if warned:
+        _save(ALIGN_FILE, seen)
+        notify("期限に間に合わない見込み", "\n".join(
+            f"{b.get('id')} {b.get('title', '')[:40]}(期限 {b['due'][5:10].replace('-', '/')})の前の工程が、まだ終わっていません" for b in warned[:5])
+            + "\n部署には期限の早い順に先に頼んでいます", "warn")
+    return {"moved": moved, "warned": [b.get("id") for b in warned]}

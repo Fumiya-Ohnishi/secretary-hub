@@ -241,6 +241,7 @@ export default function Today({ summary, jobs, onApprove, onSay, onTab, onOpenTa
   const prefPending = summary.pref_pending || [];
   const decisions = rules.length + contentWaiting.length + approvals.length + prefPending.length;
   const running = jobs.filter((j) => j.status === "running");
+  const myPlan = useMemo(() => planMine(summary.tasks || [], today), [summary.tasks, today]);
   const rev = summary.revenue || {};
   const pct = Math.min(100, Math.max(0, rev.progress || 0));
   const wd = now.getDay();
@@ -291,6 +292,13 @@ export default function Today({ summary, jobs, onApprove, onSay, onTab, onOpenTa
             {running.slice(0, 3).map((j) => <div key={j.id} className="t-row" onClick={() => onTab("jobs")}><span className="chip2 c-run">作業中</span><span className="t-row-t">{j.department_full || j.department + "部"}:{j.title}</span><span className="go">見る ›</span></div>)}
             {!decisions && !running.length && <div className="empty">いま判断が必要なものはありません。</div>}
           </section>
+          <section className="card">
+            <div className="card-head"><h3>③ 社長の作業(やる日)</h3><span className="muted small">今日 {myPlan.today.length}件・この先 {myPlan.later.length}件</span></div>
+            {!myPlan.today.length && <div className="empty">今日やる社長の作業はありません。</div>}
+            {myPlan.today.map((x) => <MyRow key={x.t.key} x={x} onTab={onTab} />)}
+            {myPlan.later.length > 0 && <div className="muted small my-later-h">この先(最終期限までに割り振り)</div>}
+            {myPlan.later.slice(0, 6).map((x) => <MyRow key={x.t.key} x={x} onTab={onTab} />)}
+          </section>
           <Yesterday metrics={summary.metrics} jobs={jobs} revenue={rev} usage={summary.usage} />
         </div>
       </div>
@@ -300,6 +308,46 @@ export default function Today({ summary, jobs, onApprove, onSay, onTab, onOpenTa
       </section>
 
       {children}
+    </div>
+  );
+}
+
+
+/* 社長の作業を、最終期限までの日に割り振る(2026-12-08 社長 C)。1日に3件まで・期限の早い順。
+   前の部署の工程が終わっていない作業は「前の工程待ち」として、最終期限の日に置く */
+const MY_PER_DAY = 3;
+const DONE_ST = ["完了", "承認済み", "承認待ち"];
+function planMine(tasks, today) {
+  const byKey = Object.fromEntries(tasks.map((t) => [t.key, t]));
+  const mine = tasks.filter((t) => t.assignee === "社長" && ["未着手", "進行中"].includes(t.status));
+  const waiting = (t) => (t.parent || []).some((pk) => (byKey[pk]?.children || []).some((k) => {
+    const s = byKey[k];
+    return s && s.key !== t.key && s.assignee !== "社長" && !DONE_ST.includes(s.status) && (s.due || "9999") <= (t.due || "9999");
+  }));
+  const addDays = (d, n) => { const x = new Date(d + "T00:00:00"); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
+  const load = {};
+  const out = mine.sort((a, b) => (a.due || "9999").localeCompare(b.due || "9999")).map((t) => {
+    const due = (t.due || "").slice(0, 10);
+    const wait = waiting(t);
+    let day = today;
+    if (wait && due > today) day = due;
+    else {
+      while ((load[day] || 0) >= MY_PER_DAY && (!due || day < due)) day = addDays(day, 1);
+    }
+    if (due && due < today) day = today;
+    load[day] = (load[day] || 0) + 1;
+    return { t, day, due, wait, late: !!due && due < today };
+  });
+  return { today: out.filter((x) => x.day <= today), later: out.filter((x) => x.day > today).sort((a, b) => a.day.localeCompare(b.day)) };
+}
+
+function MyRow({ x, onTab }) {
+  const md = (d) => d ? `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}` : "なし";
+  return (
+    <div className="t-row" onClick={() => onTab("tasks")}>
+      <span className={`chip2 ${x.late ? "c-ask" : x.wait ? "c-wait" : "c-run"}`}>{x.late ? "期限切れ" : x.wait ? "前の工程待ち" : `${md(x.day)} にやる`}</span>
+      <span className="t-row-t">{x.t.id} {x.t.title}</span>
+      <span className="go">期限 {md(x.due)}</span>
     </div>
   );
 }

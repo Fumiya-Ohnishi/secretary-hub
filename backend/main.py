@@ -130,6 +130,12 @@ async def task_tidy_loop():
                 print("  タスクの状態を整えました:", "・".join(parts))  # 社長に知らせない(2026-11-15 社長「無駄に喋らないで」。知らせるのは判断が要る・期限切れ・止まった・仕上がったときだけ)
         except Exception as e:
             print("タスクの整理でエラー:", e)
+        try:  # 社長の番の期限から逆算して、前の部署の工程の期限を前日までにそろえる(2026-12-08 社長 C)
+            r = await scheduler.align_dues()
+            if r["moved"]:
+                print("  社長の番に間に合うよう期限を前倒ししました:", "・".join(x or "" for x in r["moved"]))
+        except Exception as e:
+            print("期限の前倒しでエラー:", e)
         try:  # 整理で未着手に戻した工程(再起動で中断した作業など)を、朝の定時チェックを待たずに部署へ頼み直す(2026-12-08)
             started = await scheduler.advance()
             if started:
