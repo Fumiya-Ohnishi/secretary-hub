@@ -20,7 +20,33 @@ SHELVES = [
     ("numbers", "数字と改善点", ["data/improvements.md", "reports/weekly_*.md"]),
     ("external", "外部の知見", ["knowledge/external_insights.md"]),
     ("prefs", "社長の好み", ["knowledge/preferences.md"]),
+    ("craft", "制作の基礎知識", ["knowledge/craft/*.md"]),
 ]
+# 部署ごとに必ず読む「制作の基礎知識」(2026-12-07 社長「学んだ知見を日々の投稿に活かして」)
+CRAFT = {
+    "psychology": "knowledge/craft/psychology.md(心理学: 見てもらう・分かってもらう・覚えてもらう・決めてもらう)",
+    "marketing": "knowledge/craft/marketing.md(マーケティング: 無料→有料 note の導線・価格・信頼)",
+    "design": "knowledge/craft/design.md(デザイン: 近くに置く・1画面1焦点・字の大きさ・コントラスト)",
+    "video_editing": "knowledge/craft/video_editing.md(動画編集: カット・場面転換・テロップ・Edits の使い方)",
+    "reels": "knowledge/craft/reels.md(リール: 推薦の仕組み・冒頭・締め・数字の見方)",
+}
+CRAFT_BY_DEPT = {
+    "戦略": ["marketing", "psychology", "reels"], "収益化": ["marketing", "psychology"],
+    "企画": ["psychology", "marketing", "reels"], "ライティング": ["psychology", "marketing"],
+    "デザイン": ["design", "psychology"], "画像": ["design"],
+    "映像": ["video_editing", "reels", "design", "psychology"], "SNS運用": ["reels", "marketing"],
+    "品質管理": ["psychology", "marketing", "design", "video_editing", "reels"],
+    "分析": ["reels", "marketing"], "広報": ["marketing", "psychology"], "社外制作室": ["psychology", "marketing", "design"],
+}
+
+
+def craft_for(dept: str) -> List[str]:
+    keys = CRAFT_BY_DEPT.get(dept) or next((v for k, v in CRAFT_BY_DEPT.items() if k in (dept or "")), [])
+    files = [CRAFT[k] for k in keys if (_root() / CRAFT[k].split("(")[0]).exists()]
+    if not files:
+        return []
+    return ["制作の基礎知識(作業の前に必ず読む。最後の「点検の質問」で自分の成果物を確かめる。確かさ「低」の知見には頼らない):"] + \
+        ["- " + f for f in files]
 PREFS = "knowledge/preferences.md"
 LESSONS = "knowledge/lessons.md"
 PREF_RE = re.compile(r"^- \[(P-\d+)\]\s*(.*)$")
@@ -210,6 +236,7 @@ def brief_for(instruction: str, dept: str = "") -> List[str]:
     if p["confirmed"]:
         lines.append("社長の好み(確定。必ず守る):")
         lines += ["- " + _plain(x["text"])[:160] for x in p["confirmed"][-12:]]
+    lines += craft_for(dept)
     if hits:
         lines.append("この仕事に関係しそうな過去の知見(出典つき。同じ失敗をしない):")
         lines += [f"- [{h['shelf_name']}] {h['text'][:220]}({h['source']})" for h in hits]

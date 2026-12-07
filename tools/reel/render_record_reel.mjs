@@ -107,6 +107,11 @@ for (let f = 0; f < frames; f++) {
 
 // ---- 3. 秘書(透明背景)を1コマずつ ----
 const av = spec.avatar;
+// 腕を上げる身振り(2026-12-07 腕を付けた)があれば、手が切れないように横と下を広げる。頭の大きさと位置は変えない
+const ARM_GESTURES = new Set(["point", "point_left", "count", "open", "think", "wave"]);
+const armClip = !!av && !av.clip && spec.lines.some((l) => ARM_GESTURES.has(l.gesture));
+const avW = av ? (armClip ? Math.round(av.w * 1080 / 700) : av.w) : 0;
+const avX = av ? (armClip ? Math.round(av.x - av.w * 190 / 700) : av.x) : 0;
 if (av) {
   const page = await browser.newPage({ viewport: { width: 1080, height: 1920 }, deviceScaleFactor: 1 });
   page.on("pageerror", (e) => console.error("秘書のエラー:", e.message));
@@ -114,7 +119,7 @@ if (av) {
   const ok = await page.evaluate(() => window.reelReady());
   if (ok !== true) throw new Error(`リール制作スタジオを開けませんでした: ${ok}`);
   await page.evaluate(([s, t]) => window.reelSetup(s, t), [{ ...spec, avatar: true, theme: "A" }, tl]);
-  const clip = av.clip || { x: 190, y: 0, width: 700, height: 760 }; // 頭〜胸
+  const clip = av.clip || (armClip ? { x: 0, y: 0, width: 1080, height: 1000 } : { x: 190, y: 0, width: 700, height: 760 }); // 頭〜胸(腕の身振りがあれば手まで)
   for (let f = 0; f < frames; f++) {
     await page.evaluate((i) => window.reelFrame(i), f);
     await page.screenshot({ path: join(work, "avatar", `${String(f).padStart(5, "0")}.png`), clip, omitBackground: true });
@@ -135,7 +140,7 @@ const args = ["-y", "-loglevel", "error", "-framerate", String(FPS), "-i", join(
 if (av) args.push("-framerate", String(FPS), "-i", join(work, "avatar", "%05d.png"));
 args.push("-i", join(work, "voice.wav"));
 const audioIdx = av ? 2 : 1;
-if (av) args.push("-filter_complex", `[1:v]scale=${av.w}:-1[a];[0:v][a]overlay=${av.x}:${av.y}[v]`, "-map", "[v]", "-map", `${audioIdx}:a`);
+if (av) args.push("-filter_complex", `[1:v]scale=${avW}:-1[a];[0:v][a]overlay=${avX}:${av.y}[v]`, "-map", "[v]", "-map", `${audioIdx}:a`);
 args.push("-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "medium", "-crf", "19", "-r", String(FPS), "-c:a", "aac", "-b:a", "160k", "-shortest", resolve(outPath));
 if (spawnSync(ffmpeg, args, { stdio: "inherit" }).status !== 0) throw new Error("ffmpeg で動画にできませんでした");
 spawnSync(ffmpeg, ["-y", "-loglevel", "error", "-i", resolve(outPath), "-ss", "0.6", "-frames:v", "1", resolve(outPath).replace(/\.mp4$/, "_cover.jpg")]);
