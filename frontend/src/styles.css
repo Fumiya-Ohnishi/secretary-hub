@@ -1020,6 +1020,10 @@ select.status-sel { color-scheme: dark; }
 .xp-title { font-weight: 600; overflow-wrap: anywhere; display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
 .xp-act { display: flex; gap: 6px; align-items: center; flex-shrink: 0; }
 .xp-done { margin-top: 10px; }
+.xp-week { font-weight: 700; margin: 10px 2px 0; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+.xp-week:first-child { margin-top: 0; }
+.xp-dates { display: flex; gap: 14px; flex-wrap: wrap; color: var(--sub); margin: 2px 0; }
+.xp-month select { background: var(--panel2); color: var(--text); border: 1px solid var(--line2); border-radius: 8px; padding: 5px 8px; font-size: 13px; }
 .xp-done summary { cursor: pointer; margin-bottom: 8px; }
 @media (max-width: 600px) { .xp-row { flex-direction: column; align-items: stretch; } .xp-act { justify-content: flex-end; } }
 
