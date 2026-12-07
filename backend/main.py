@@ -1171,6 +1171,8 @@ async def tts(body: TtsIn):
             q = await client.post(f"{VOICEVOX_URL}/audio_query", params={"text": text, "speaker": speaker})
             q.raise_for_status()
             query = apply_tone(q.json(), (body.tone or "").strip(), text)
+            if body.speed:
+                query["speedScale"] = max(0.8, min(1.5, float(body.speed)))
             wav = await client.post(f"{VOICEVOX_URL}/synthesis", params={"speaker": speaker}, json=query)
             wav.raise_for_status()
     except Exception as e:
