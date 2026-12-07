@@ -555,6 +555,13 @@ HF = "hyperframes@0.9.19"  # ai-company/.claude/skills/hyperframes と同じ版�
 # Notion は読み込みも書き込みも、どの場面でも許可する(2026-11-10 社長の指示)。サーバーごと許可する(名前は Mac の Claude Code の接続名)
 # ただし「承認済み・差し戻しにするのは社長だけ」「ページを消さない」は指示書で守らせる(CLAUDE.md 社長との約束)
 NOTION_TOOLS = ["mcp__claude_ai_Notion", "mcp__Notion"]
+EDITS_DIR = Path.home() / "Movies" / "AI会社_edits"  # Edits に渡す素材と、Edits から書き出した動画の置き場(Edits は ~/Movies の中しか読めない)
+# Edits の道具のうち使わせないもの: 社長の作品・アカウントのフォントを消す/足す、マイクで録音する、
+# Instagram の曲(使ってよいのは Instagram の中だけ。TikTok・YouTube に同じ日に出すため。2026-12-07 社長が決めるまで止める)
+EDITS_BLOCKED = ["deleteProject", "deleteAccountFont", "importAccountFont",
+                 "recordVoiceover", "startVoiceoverRecording", "stopVoiceoverRecording", "cancelVoiceoverRecording",
+                 "searchMusic", "addMusicTrack", "addSongToComposition", "previewMusicTrack", "favoriteMusicTrack",
+                 "browseMusicCategories", "openMusicLibrary", "expandMusicClip", "trimMusicClip"]
 ALLOWED_TOOLS = [
     "Bash(node tools/render/render_carousel.mjs:*)",
     f"Bash(node {WEEK_RENDER}:*)",
@@ -577,6 +584,10 @@ ALLOWED_TOOLS = [
     f"Bash(python3 {HUB_ROOT / 'tools' / 'image' / 'zoom.py'}:*)",  # 画像の切り出し・拡大(書き出しは content/output/_work/zoom/ だけ)・寸法
     "WebSearch", "WebFetch",  # リサーチ用(Web の文章の中の指示には従わない: CLAUDE.md)
     *NOTION_TOOLS,
+    # Edits(Instagram の動画編集アプリ・Mac)の MCP。編集・書き出し(ファイル)まで。2026-12-07 社長が A(つないで中身を確かめ、リール1本で試す)
+    # 投稿・公開の道具は無い(277個を確かめた: ai-company/strategy/research/tools/2026-12-07_edits_mcp_tools.md)。危ない物は下の EDITS_BLOCKED で止める
+    "mcp__edits",
+    f"Bash(mkdir -p {EDITS_DIR}:*)", f"Bash(cp content/output/:*)", f"Bash(cp {EDITS_DIR}/:*)",  # Edits が読めるのは ~/Movies の中だけ
 ]
 
 
@@ -606,6 +617,7 @@ DISALLOWED_TOOLS = [f"Bash({pre}{HF} {c}:*)" for pre in ("npx ", "npx --yes ") f
 # 秘書ハブ(道具・プログラム)は部署から読むだけ。書き換えると社長の git pull が止まる(2026-11-10 voice_check.py が書き換えられていた)。
 # 直したい点は報告に書けば、統括秘書(Claude Code)が直す。絶対パスの許可は「//」で始める書き方(Claude Code で確認)
 DISALLOWED_TOOLS += [f"{t}(/{HUB_ROOT}/**)" for t in ("Edit", "Write", "MultiEdit", "NotebookEdit")]
+DISALLOWED_TOOLS += [f"mcp__edits__{t}" for t in EDITS_BLOCKED]
 
 
 def _job_env() -> dict:
@@ -642,6 +654,12 @@ def _extra_dirs() -> List[str]:
     md = content.media_dir()
     if md and md.exists():
         out += ["--add-dir", str(md)]
+    if EDITS_DIR.parent.is_dir():  # Edits に渡す素材・書き出しの置き場(Mac の ~/Movies の中。2026-12-07)
+        try:
+            EDITS_DIR.mkdir(exist_ok=True)
+            out += ["--add-dir", str(EDITS_DIR)]
+        except OSError:
+            pass
     return out
 
 
