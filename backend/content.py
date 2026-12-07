@@ -442,25 +442,66 @@ def organize_posts() -> int:
     n = 0
     for wd in sorted(p for p in drafts_dir().glob("*") if p.is_dir() and p.name in weeks):
         used: Dict[str, int] = {}
-        for f in sorted(wd.glob("[0-9]*.md")):
+        posts = []
+        for f in sorted(wd.glob("*.md")):
+            if f.name.startswith("_"):
+                continue
             try:
-                post = _post(f)
+                posts.append((f, _post(f)))
             except Exception:
                 continue
-            if post["status"] not in ORGANIZE_STATUSES:
+        by_id = {p["id"]: p for _, p in posts}
+        for f, post in posts:
+            if not f.name[:1].isdigit() or post["status"] not in ORGANIZE_STATUSES:
                 continue
             name = post_folder_name(post)
             used[name] = used.get(name, 0) + 1
             if used[name] > 1:
                 name += f"_{f.stem}"
-            n += _organize_one(post, root / wd.name / POST_DIR_NAME / name)
+            n += _organize_one(post, root / wd.name / POST_DIR_NAME / name, _cross_texts(post, by_id))
     return n
+
+
+CROSS_DIR = "TikTok・YouTube用"
+CROSS_SUFFIX = {"-yt": "youtube", "-tt": "tiktok"}  # IG のリールの id に付けた、TikTok・YouTube の投稿ファイルの id(playbooks/youtube.md ⑦)
+
+
+def _texts(post: dict) -> Dict[str, str]:
+    """投稿ごとのフォルダに入れる文字のファイル(名前 → 中身)。
+    YouTube は投稿のときにタイトルと説明欄を別々に貼るので、2つに分ける(2026-12-08 社長)"""
+    if post.get("article"):
+        return {"本文.txt": post["article"]["title"] + "\n\n" + post["article"]["plain"]}
+    cap = post.get("caption") or ""
+    if post.get("platform") == "youtube":
+        return {k: v for k, v in (("タイトル.txt", post.get("title") or ""), ("説明欄.txt", cap)) if v}
+    return {"キャプション.txt": cap} if cap else {}
+
+
+def _cross_texts(post: dict, by_id: Dict[str, dict]) -> Dict[str, str]:
+    """Instagram のリールのフォルダの「TikTok・YouTube用」に、TikTok・YouTube の投稿ファイルのタイトル・説明欄・キャプションも入れる
+    (2026-12-08 社長「YouTube はタイトルとキャプションが要るので、動画と一緒に文字のファイルも」)"""
+    if post.get("platform") != "instagram" or not post.get("media_other"):
+        return {}
+    out = {}
+    for suf, plat in CROSS_SUFFIX.items():
+        sib = by_id.get(post["id"] + suf)
+        if not sib or sib.get("platform") != plat or sib.get("status") not in ORGANIZE_STATUSES + ("投稿済み",):  # 点検に通った文だけ
+            continue
+        label = PLATFORM_JA[plat]
+        for name, text in _texts(sib).items():
+            out[f"{CROSS_DIR}/{label}_{name}"] = text
+    # 専用の投稿ファイルが無い(まだ通っていない)媒体は、Instagram の題と本文で代わりに入れる(playbooks/youtube.md ⑦: 題は IG の題・説明欄は IG の本文から)
+    if not any(k.startswith(f"{CROSS_DIR}/YouTube_") for k in out):
+        out.update({f"{CROSS_DIR}/YouTube_{k}": v for k, v in _texts(dict(post, platform="youtube")).items()})
+    if not any(k.startswith(f"{CROSS_DIR}/TikTok_") for k in out):
+        out.update({f"{CROSS_DIR}/TikTok_{k}": v for k, v in _texts(dict(post, platform="tiktok")).items()})
+    return out
 
 
 MANIFEST = "_元のファイル.json"  # 投稿ごとのフォルダの中: 写しの名前 → 元の場所・投稿ファイル・投稿日(片づけと画面の見本に使う)
 
 
-def _organize_one(post: dict, dst_dir: Path) -> int:
+def _organize_one(post: dict, dst_dir: Path, extra_texts: Optional[Dict[str, str]] = None) -> int:
     """1本の投稿の画像・動画とキャプションを「投稿ごと」のフォルダに写す。写した数を返す"""
     want: Dict[str, Path] = {}
     origin: Dict[str, str] = {}
@@ -482,12 +523,10 @@ def _organize_one(post: dict, dst_dir: Path) -> int:
     for j, m in enumerate(post.get("media_other") or [], 1):  # TikTok・YouTube 用の版は、同じ投稿のフォルダの中の別のフォルダへ
         src = _src(m["path"])
         if src:
-            fname = f"TikTok・YouTube用/動画{'' if j == 1 else j}{src.suffix.lower()}"
+            fname = f"{CROSS_DIR}/動画{'' if j == 1 else j}{src.suffix.lower()}"
             want[fname], origin[fname] = src, m["path"]
-    text = post.get("caption") or ""
-    if post.get("article"):
-        text = post["article"]["title"] + "\n\n" + post["article"]["plain"]
-    if not want and not text and not dst_dir.exists():
+    texts = {**_texts(post), **(extra_texts or {})}
+    if not want and not texts and not dst_dir.exists():
         return 0
     n = 0
     dst_dir.mkdir(parents=True, exist_ok=True)
@@ -498,8 +537,9 @@ def _organize_one(post: dict, dst_dir: Path) -> int:
             continue
         shutil.copy2(src, dst)
         n += 1
-    if text:
-        tf = dst_dir / ("本文.txt" if post.get("article") else "キャプション.txt")
+    for tname, text in texts.items():
+        tf = dst_dir / tname
+        tf.parent.mkdir(parents=True, exist_ok=True)
         if not tf.exists() or tf.read_text(encoding="utf-8") != text:
             tf.write_text(text, encoding="utf-8")
     mf = dst_dir / MANIFEST
