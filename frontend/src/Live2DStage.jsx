@@ -180,6 +180,8 @@ export default function Live2DStage({ mood, speaking, levelRef, onError, state =
       let last = performance.now(), prevHeadX = 0, prevHeadZ = 0, prevBodyX = 0;
       let glance = { until: 0, next: performance.now() + 3000, x: 0, y: 0 };
       let tiltSign = 1, lastSpeakEdge = 0, nodNext = 0, nodStart = -1e9, wasLoud = false;
+      // 腕(2026-12-07 腕を付けた): 話しながら時々手を上げる。上げた腕の絵を出し入れする(ParamArmRA/LA・ParamHandR)
+      let arm = { until: 0, next: 0, r: 0, l: 0, hand: 0 }, handCur = 0, prevSt = "idle";
       const add = (id, v) => core.addParameterValueById(id, v);
       const get = (id) => core.getParameterValueById(id);
 
@@ -226,6 +228,25 @@ export default function Live2DStage({ mood, speaking, levelRef, onError, state =
           else if (g.kind === "thinking" && p < 1.6) { const w = Math.min(1, p / 0.3) * Math.min(1, (1.6 - p) / 0.4); hz -= w * 10; hy += w * 4; }
           else if (p > 2.5) gestureRef.current = null;
         }
+
+        // 腕: 話し中は 5〜10秒に1回、1.5〜2.5秒だけ手を上げる(人さし指 / 手のひら / 両手を広げる)。考え中は人さし指。喜んだ瞬間は手を振る
+        let armR = 0, armL = 0, hand = handCur;
+        if (st === "speaking") {
+          if (prevSt !== "speaking") arm.next = now + 1200 + Math.random() * 1500;
+          if (now > arm.next) {
+            const r = Math.random();
+            arm = { until: now + 1500 + Math.random() * 1000, next: now + 5000 + Math.random() * 5000,
+                    r: 1, l: r < 0.25 ? 1 : 0, hand: r < 0.25 ? 0 : r < 0.65 ? 1 : 0 };
+          }
+          if (now < arm.until) { armR = arm.r; armL = arm.l; hand = arm.hand; }
+        } else if (st === "thinking") { armR = 1; hand = 1; }
+        if (g && g.kind === "pleased" && (now - g.start) / 1000 < 1.4) { armR = 1; hand = 0; hz -= 3; }
+        prevSt = st;
+        const ar = ease("armR", armR, 8, dt), al = ease("armL", armL, 8, dt);
+        if (ar < 0.05) handCur = hand; // 手の形は腕が隠れているときだけ替える(出ている途中で絵が入れ替わらないように)
+        core.setParameterValueById("ParamArmRA", ar);
+        core.setParameterValueById("ParamArmLA", al);
+        core.setParameterValueById("ParamHandR", handCur);
 
         const k = 6;
         add("ParamAngleX", ease("hx", hx, k, dt)); add("ParamAngleY", ease("hy", hy, k * 1.4, dt)); add("ParamAngleZ", ease("hz", hz, k, dt));
