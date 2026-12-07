@@ -3,13 +3,11 @@ import { chatStream } from "./api.js";
 import { getHealth, getSummary, sendChat, decideTask, getBriefing, approveWeek, setScheduler, runCheckNow, runNewsFlash,
          readNotifications, decideRule } from "./api.js";
 import { useSpeechInput, useSpeechOutput, stripTone } from "./speech.js";
-import Live2DStage, { VIEWS } from "./Live2DStage.jsx";
 import VideoSena from "./VideoSena.jsx";
 import Workspace from "./Workspace.jsx";
 import ApprovalCard from "./ApprovalCard.jsx";
 import { PostingAssistant, SearchPalette, Diagnostics, useHotkeys } from "./Extras.jsx";
 
-const FACES = { normal: "faces/normal.jpg", pleased: "faces/pleased.jpg", thinking: "faces/thinking.jpg", pouty: "faces/pouty.jpg" };
 // 直らないマイクのエラー(ハンズフリーを止める)。network は一時的なことが多いので、少し待って聞き直す
 const FATAL_MIC = ["not-allowed", "service-not-allowed", "audio-capture"];
 const PANEL_TABS = ["home", "content", "tasks", "docs", "jobs", "chat"];
@@ -118,11 +116,9 @@ export default function App() {
   const [approval, setApproval] = useState(null);
   const [deciding, setDeciding] = useState(false);
   const [handsFree, setHandsFree] = useState(() => load("hub-handsfree", false));
-  const [senaView, setSenaView] = useState(() => load("hub-sena-view2", "video")); // 2026-12-07 社長: 動画のセナを標準に
   // デザイン: 標準 / 近未来(HUD 風)。html の data-look に入れて CSS で切り替える
   const [look, setLook] = useState(() => load("hub-look", "standard"));
   useEffect(() => { document.documentElement.dataset.look = look; save("hub-look", look); }, [look]);
-  const chooseView = (v) => { setSenaView(v); save("hub-sena-view2", v); };
   const [muted, setMuted] = useState(() => load("hub-muted", false));
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsRef = useRef(null);
@@ -134,7 +130,6 @@ export default function App() {
     return () => document.removeEventListener("pointerdown", close);
   }, [settingsOpen]);
   const [toasts, setToasts] = useState([]);
-  const [live2dFailed, setLive2dFailed] = useState(false);
   const logRef = useRef(null);
   const jobsRef = useRef([]);
   const submitRef = useRef(null);
@@ -537,20 +532,7 @@ export default function App() {
         <section className={`stage-col ${status}`}>
           <div className="stage">
             <div className={`stage-bg ${timeOfDay}`} />
-            {senaView === "video" ? <VideoSena mood={mood} speaking={tts.speaking} state={status} />
-              : live2dFailed
-              ? <img className="still" src={FACES[mood]} alt={name} draggable="false" />
-              : <div className={senaView === "body" ? "l2d-hidden" : ""}><Live2DStage mood={mood} speaking={tts.speaking} levelRef={tts.levelRef} state={status} view={senaView === "body" ? "half" : senaView} onError={() => setLive2dFailed(true)} /></div>}
-            {senaView === "body" && (
-              <div className={`sena-body ${status}`} aria-label="セナ(全身)">
-                <img src="/faces/full.png" alt="" draggable="false" />
-              </div>
-            )}
-            <div className="view-switch" role="group" aria-label="セナの映し方">
-              {[["video", { label: "動画" }], ...(!live2dFailed ? Object.entries(VIEWS) : []), ["body", { label: "全身" }]].map(([k, v]) => (
-                <button key={k} className={senaView === k ? "on" : ""} onClick={() => chooseView(k)} aria-pressed={senaView === k}>{v.label}</button>
-              ))}
-            </div>
+            <VideoSena mood={mood} speaking={tts.speaking} state={status} />{/* 2026-12-07 社長「動画だけでいい」: 映し方のタブは無くした */}
             <div className="nameplate"><span className="np-name">{name}</span><span className="np-role">統括秘書</span></div>
             {statusText && <div className={`state-chip ${status}`}><i />{statusText}</div>}
             <div className="dialogue" onClick={() => setTab("chat")}>

@@ -184,7 +184,6 @@ export default function Live2DStage({ mood, speaking, levelRef, onError, state =
       let tiltSign = 1, lastSpeakEdge = 0, nodNext = 0, nodStart = -1e9, wasLoud = false;
       // 腕(2026-12-07 腕を付けた): 話しながら時々手を上げる。上げた腕の絵を出し入れする(ParamArmRA/LA・ParamHandR)
       let arm = { until: 0, next: 0, r: 0, l: 0, hand: 0 }, handCur = 0, prevSt = "idle";
-      const dbg = {};
       const add = (id, v) => core.addParameterValueById(id, v);
       const get = (id) => core.getParameterValueById(id);
 
@@ -254,20 +253,6 @@ export default function Live2DStage({ mood, speaking, levelRef, onError, state =
         core.setParameterValueById("ParamArmRA", ar);
         core.setParameterValueById("ParamArmLA", al);
         core.setParameterValueById("ParamHandR", handCur);
-        if (forcedArms && now - (dbg.last || 0) > 500) { // 動作確認用: 腕の部品の状態を画面の左上に出す
-          dbg.last = now;
-          const m = core.getModel(), ids = m.drawables.ids, P = m.parameters;
-          const pv = (id) => { const i = P.ids.indexOf(id); return i < 0 ? "なし" : P.values[i].toFixed(2); };
-          const rows = ["arm_r_point", "arm_r_open", "arm_l_open", "topwear", "handwear-r", "face"].map((id) => {
-            const i = ids.indexOf(id);
-            if (i < 0) return `${id}: 部品なし`;
-            const vis = window.Live2DCubismCore.Utils.hasIsVisibleBit(m.drawables.dynamicFlags[i]);
-            return `${id}: 不透明度 ${m.drawables.opacities[i].toFixed(2)} 見える ${vis} 順 ${m.drawables.renderOrders?.[i]} 描画順 ${m.drawables.drawOrders?.[i]} 頂点 ${m.drawables.vertexCounts[i]} 画像 ${m.drawables.textureIndices[i]}`;
-          });
-          let el = document.getElementById("sena-debug");
-          if (!el) { el = document.createElement("pre"); el.id = "sena-debug"; el.style.cssText = "position:fixed;left:8px;top:8px;z-index:9999;background:#000c;color:#0f0;font:12px monospace;padding:8px;margin:0"; document.body.appendChild(el); }
-          el.textContent = [`腕R ${pv("ParamArmRA")} 腕L ${pv("ParamArmLA")} 手 ${pv("ParamHandR")} 部品数 ${ids.length} 順の数 ${m.drawables.renderOrders?.length}`, ...rows].join("\n");
-        }
 
         const k = 6;
         add("ParamAngleX", ease("hx", hx, k, dt)); add("ParamAngleY", ease("hy", hy, k * 1.4, dt)); add("ParamAngleZ", ease("hz", hz, k, dt));
