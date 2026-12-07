@@ -210,6 +210,7 @@ button.kpi:hover { border-color: var(--line2); }
 .seg { display: flex; gap: 4px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
 .seg button { background: none; border: 1px solid var(--line); color: var(--sub); border-radius: 99px; padding: 4px 12px; font-size: 12px; }
 .seg button.on { background: var(--panel3); color: var(--text); border-color: var(--line2); }
+.seg .month-sel { background: var(--panel2, transparent); border: 1px solid var(--line2); color: var(--text); border-radius: 99px; padding: 4px 10px; font-size: 12px; margin-right: 6px; }
 .seg .src { margin-left: auto; }
 .task-list { display: flex; flex-direction: column; gap: 6px; }
 .task { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
