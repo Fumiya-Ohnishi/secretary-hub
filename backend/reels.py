@@ -32,6 +32,20 @@ def _out_for(spec: Path) -> Path:
 waiting_scene: List[str] = []  # 台本はあるが、場面の HTML がまだ無いリール
 
 
+def _missing_images(spec: Path, data: dict) -> List[str]:
+    """台本の images・各行の img に書いた絵のうち、content/output/<週>/ にも台本の横にも無いもの"""
+    names = list(data.get("images") or {})
+    for l in data.get("lines") or []:
+        img = l.get("img") if isinstance(l, dict) else None
+        names += img if isinstance(img, list) else [img]
+    out_dir = company.COMPANY_DIR / "content" / "output" / spec.parent.name
+    miss = []
+    for n in dict.fromkeys(names):
+        if isinstance(n, str) and not (out_dir / n).exists() and not (spec.parent / n).exists():
+            miss.append(n)
+    return miss
+
+
 def pending() -> List[Path]:
     """声入りになっていない(または台本が直された)リールの台本"""
     d = content.drafts_dir()
@@ -41,7 +55,8 @@ def pending() -> List[Path]:
     waiting_scene.clear()
     for spec in sorted(d.glob("*/*.reel.json")):
         try:
-            sc = json.loads(spec.read_text()).get("scene")
+            data = json.loads(spec.read_text())
+            sc = data.get("scene")
             if not sc:
                 continue  # 旧形式(Live2D+テロップ)は render_reel.mjs の担当
         except Exception:
@@ -50,8 +65,14 @@ def pending() -> List[Path]:
             waiting_scene.append(f"{spec.parent.name}/{spec.name} → {sc}")
             continue
         mark = _out_for(spec).with_suffix(".voice.json")
-        if not mark.exists() or spec.stat().st_mtime > mark.stat().st_mtime:
-            out.append(spec)
+        if mark.exists() and spec.stat().st_mtime <= mark.stat().st_mtime:
+            continue  # 声入り済み
+        # 台本に書いた絵がまだ書き出されていない(映像制作部が作るまで待つ。2026-12-07 「絵が読めません」が繰り返し出ていた)
+        missing = _missing_images(spec, data)
+        if missing:
+            waiting_scene.append(f"{spec.parent.name}/{spec.name} → 絵 {'、'.join(missing[:2])}")
+            continue
+        out.append(spec)
     return out
 
 
@@ -97,6 +118,8 @@ def render_pending(hub_url: str, voicevox_ok: bool) -> List[str]:
     """声入りにできたリールの名前を返す。VOICEVOX が止まっていれば何もしない"""
     global last_error
     todo = pending()
+    if not todo:
+        last_error = None  # 前に止まったリールが絵待ちに回ったら、古いエラーを残さない
     if not todo or not voicevox_ok:
         return []
     why = _ready()
