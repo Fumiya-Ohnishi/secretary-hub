@@ -8,6 +8,7 @@
 3. アカウントごとに、目標の立て直し→設計→部署ごとの試作と本番→点検(承認待ち)の工程を起票して、部署に順に頼む
 """
 import datetime
+import re
 from pathlib import Path
 
 import company
@@ -61,7 +62,11 @@ STEPS = [  # (担当, 工程名, 指示, 期限の日)
 def delete_posts() -> list:
     d = company.COMPANY_DIR / "content" / "drafts" / WEEK
     gone = []
+    if (d / "_作り直し.md").exists():  # 消すのは1回だけ(やり直しで、作り直した新しい投稿を消さない)
+        return []
     for p in sorted(d.glob("[0-9]*.md")) if d.exists() else []:
+        if int(re.match(r"\d+", p.name).group()) > 100:  # 作り直しの投稿(101〜・201〜)は消さない
+            continue
         try:
             head = p.read_text(encoding="utf-8")[:1500]
         except Exception:
@@ -91,20 +96,25 @@ async def run_once() -> dict:
     gone = delete_posts()
     today = datetime.date.today()
     made = {}
+    plans = scheduler._load(scheduler.PLANS_FILE, {})
     for acc, (label, _) in ACCOUNTS.items():
         title = f"50週 12/9〜の{label}の投稿を目標から作り直す(設計→試作→本番→承認待ち)"
-        if any(t.get("title") == title for t in tasks):
+        if any(p.get("title") == title for p in plans.values()):
             continue
+        root = next((t for t in tasks if t.get("title") == title), None)  # 途中で止まった起票は、その親の続きから
         plan = "P" + datetime.datetime.now().strftime("%m%d%H%M%S") + acc[0]
-        root = await company.create_task(title, "秘書", "2026-12-09", status="進行中",
-                                         note=f"逆算プラン {plan} の親(2026-12-08 社長 P-129)。消した投稿: {len(gone)}本。前の工程(T-943・T-952)は締めた。{_core(acc)}",
-                                         next_action="秘書: 工程を順に部署へ頼む(最後に品質管理部が承認待ちにする)")
+        if not root:
+            root = await company.create_task(title, "秘書", "2026-12-09", status="進行中",
+                                             note=f"逆算プラン {plan} の親(2026-12-08 社長 P-129)。消した投稿: {len(gone)}本。前の工程(T-943・T-952)は締めた。{_core(acc)}",
+                                             next_action="秘書: 工程を順に部署へ頼む(最後に品質管理部が承認待ちにする)")
+        have = {t.get("title"): t for t in tasks if root["key"] in (t.get("parent") or [])}
         steps = []
         for n, (dept, name, instr, plus) in enumerate(STEPS, 1):
             due = (today + datetime.timedelta(days=plus)).isoformat()
             full = _core(acc) + "\nこの工程: " + instr.format(acc=acc)
-            t = await company.create_task(f"50週 {label}の作り直し: {name}", dept, due, note=f"[自動 {plan}-{n}] {full}", parent=root["key"],
-                                          next_action=f"{dept}: 前の工程が終わったら秘書が頼む" if n > 1 else "")
+            st = f"50週 {label}の作り直し: {name}"
+            t = have.get(st) or await company.create_task(st, dept, due, note=f"[自動 {plan}-{n}] {full}", parent=root["key"],
+                                                          next_action=f"{dept}: 前の工程が終わったら秘書が頼む" if n > 1 else "")
             steps.append({"n": n, "key": t["key"], "instruction": full})
         scheduler.save_plan(plan, title, steps)
         made[acc] = root.get("id")
