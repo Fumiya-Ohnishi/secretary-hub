@@ -629,6 +629,45 @@ def cleanup_media(dry_run: bool = False) -> dict:
     return result
 
 
+def cleanup_media_preview() -> dict:
+    """消す予定の一覧を作り直して、フォルダごとの件数で返す(秘書画面で見せる。消さない)。
+    一覧のファイルは平日1回の片づけのときに書かれる。ここではそれを待たずに作り直す"""
+    used, now = _referenced_names(), datetime.datetime.now().timestamp()
+    md = media_dir()
+    roots = [r for r in (md, company.COMPANY_DIR / "content" / "output") if r and r.is_dir()]
+    files = []
+    for root in roots:
+        for f in sorted(root.rglob("*")):
+            if not f.is_file() or f.suffix.lower() not in MEDIA_EXT or POST_DIR_NAME in f.relative_to(root).parts:
+                continue
+            try:
+                if _unneeded(f, root, used, now) == "unused":
+                    files.append((str(f.relative_to(root)), f.stat().st_size))
+            except OSError:
+                continue
+    originals, folders = _posted_plan(md)
+    for f in originals + [x for d in folders for x in d.rglob("*") if x.is_file()]:
+        try:
+            files.append((str(f.relative_to(md)) if md and md in f.parents else str(f), f.stat().st_size))
+        except OSError:
+            continue
+    groups: dict = {}
+    for name, sz in files:
+        k = "/".join(Path(name).parts[:2]) or name
+        g = groups.setdefault(k, {"n": 0, "mb": 0.0})
+        g["n"] += 1
+        g["mb"] = round(g["mb"] + sz / 1e6, 1)
+    total = round(sum(sz for _, sz in files) / 1e6, 1)
+    prev = {"at": datetime.datetime.now().isoformat(timespec="seconds"), "count": len(files), "mb": total,
+            "how": "社長が「消してよい」と言ったら、秘書が data/media_cleanup_ok.json を作る。それまでは消さない",
+            "groups": groups, "files": [n for n, _ in files][:2000]}
+    if not _cleanup_ok():
+        pp = company.COMPANY_DIR / CLEAN_PREVIEW_REL
+        pp.parent.mkdir(parents=True, exist_ok=True)
+        pp.write_text(json.dumps(prev, ensure_ascii=False, indent=1), encoding="utf-8")
+    return prev
+
+
 def _copy_of(md: Path, rel: str) -> Optional[Path]:
     parts = rel[len("content/output/"):].split("/")
     if not parts or not WEEK_RE.match(parts[0]):

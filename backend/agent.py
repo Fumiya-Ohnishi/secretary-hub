@@ -1038,6 +1038,11 @@ TOOLS = [
                "instruction": {"type": "string", "description": "部署への具体的な指示(社長の工程なら社長がすること)"}},
                "required": ["title", "assignee", "due", "instruction"], "additionalProperties": False}}},
           ["title", "deadline", "steps"]),
+    _tool("media_cleanup_list", "ドライブの片づけ: 消す予定の画像・動画の一覧(data/media_cleanup_preview.json)を作り直して、件数・容量・フォルダごとの内訳を返す。"
+          "社長が「ドライブの片づけの一覧を見せて」と言ったら使う。消しはしない。", {}, []),
+    _tool("media_cleanup_ok", "ドライブの片づけを社長が「消してよい」と言ったときだけ使う(data/media_cleanup_ok.json を作る。次の片づけから一覧のものが消える。"
+          "ドライブのゴミ箱で30日は戻せる)。社長の言葉で OK が出ていなければ使わない。",
+          {"words": {"type": "string", "description": "社長が OK と言った言葉(そのまま)"}}, ["words"]),
     _tool("start_posting", "投稿アシスタントを開く。承認済みの投稿を1件ずつ、キャプションのコピー・画像の保存・注意点・"
           "「投稿しました」の順に案内する。社長が「今日の投稿を始めて」「投稿したい」と言ったときに使う。", {}, []),
     _tool("run_check_now", "定時チェック(今日やること・遅れ・自動依頼・社長へのお願い)を今すぐ行う。", {}, []),
@@ -1344,6 +1349,21 @@ async def run_tool(name: str, args: dict, actions: List[dict]) -> str:
                 + (f"。最初の工程を自動で依頼しました: {started[0]['department']}部" if started else
                    "。最初の工程は期限の3日前になったら自動で依頼します" if scheduler.settings()["auto"]
                    else "。自動進行がオフのため、依頼は社長の指示を待ちます"))
+
+    if name == "media_cleanup_list":
+        r = await asyncio.to_thread(content.cleanup_media_preview)
+        if not r["count"]:
+            return "消す予定の画像・動画はありません。"
+        parts = "、".join(f"{k} {v['n']}件({v['mb']}MB)" for k, v in list(r["groups"].items())[:8])
+        return (f"消す予定は {r['count']}件・{r['mb']}MB。内訳: {parts}。一覧は会社のフォルダの {content.CLEAN_PREVIEW_REL}。"
+                "消すのは社長が「消してよい」と言ってから。ドライブのゴミ箱で30日は戻せる")
+
+    if name == "media_cleanup_ok":
+        p = company.COMPANY_DIR / content.CLEAN_OK_REL
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps({"at": datetime.datetime.now().isoformat(timespec="seconds"), "by": "社長", "words": args["words"]},
+                                ensure_ascii=False, indent=1), encoding="utf-8")
+        return "OK を記録しました。次の片づけ(平日に1日1回)から、一覧のものを消します。ドライブのゴミ箱で30日は戻せます。"
 
     if name == "start_posting":
         posts = content.to_post()
