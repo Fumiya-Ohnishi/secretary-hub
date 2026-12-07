@@ -86,6 +86,7 @@ async def _rebuild_once():
     try:
         import rebuild
         await rebuild.run_once()
+        await rebuild.widen_once()
     except Exception as e:
         print("50週の作り直しの起票に失敗:", e)
 
