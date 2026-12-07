@@ -99,7 +99,9 @@ def sync() -> dict:
                 p = _git("pull", "--no-rebase", "--no-edit", "-X", "ours", "origin", branch)
                 state["conflicts"] = conflicts
             if p.returncode != 0:
-                state.update(ok=False, detail=f"取り込みに失敗: {(p.stderr or p.stdout).strip()[:200]}")
+                msg = "\n".join(l for l in ((p.stderr or "") + "\n" + (p.stdout or "")).splitlines()
+                                if l.strip() and not l.startswith((" * branch", "From "))) or "(理由が出ませんでした)"
+                state.update(ok=False, detail=f"取り込みに失敗: {msg.strip()[-300:]}")  # 「From …」の行だけで理由が切れないように後ろを見せる
                 return dict(state)
         ahead = _git("rev-list", "--count", f"origin/{branch}..HEAD").stdout.strip()
         if ahead and ahead != "0":
