@@ -1291,3 +1291,9 @@ select.status-sel { color-scheme: dark; }
 .maker-tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 8px; font-size: 11px; line-height: 18px; white-space: nowrap; background: #eef0f3; color: #555; }
 .maker-tag.ours { background: #e6f4ea; color: #1e6b34; }
 .maker-tag.muse { background: #f3e8fd; color: #6b2fa3; }
+
+/* 分析のエクスポート(目標タブ。2026-12-08) */
+.g-export .g-ex-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 8px; }
+.g-export .g-ex-row label { display: flex; gap: 6px; align-items: center; font-size: 13px; }
+.g-export input[type="date"] { padding: 4px 6px; border: 1px solid #d0d4da; border-radius: 6px; font: inherit; }
+.g-export .g-ex-st { margin-top: 8px; }

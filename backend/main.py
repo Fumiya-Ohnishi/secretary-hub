@@ -640,6 +640,54 @@ def ig_carousel_diag():
     return {"items": instagram_api.carousel_diag()}
 
 
+class AnalysisExportIn(BaseModel):
+    account: str = "main"
+    start: str
+    end: str
+
+
+@app.post("/api/analysis/export")
+async def analysis_export(body: AnalysisExportIn):
+    """分析のエクスポート(2026-12-08 社長): 期間の数字を集め、データ分析部に分析を頼む。終わったら Excel を作る"""
+    import analysis_export
+    try:
+        return await analysis_export.start(body.account, body.start, body.end)
+    except ValueError as e:
+        return err(e, 400)
+
+
+@app.get("/api/analysis/export/{eid}")
+def analysis_export_status(eid: str):
+    import analysis_export
+    try:
+        return analysis_export.status(eid)
+    except (ValueError, KeyError) as e:
+        return err(e, 404)
+
+
+@app.get("/api/analysis/export/{eid}/xlsx")
+def analysis_export_xlsx(eid: str):
+    import analysis_export
+    from urllib.parse import quote
+    try:
+        path = analysis_export.build_xlsx(eid)
+    except (ValueError, KeyError) as e:
+        return err(e, 404)
+    except ImportError:
+        return err(Exception("Excel の部品(openpyxl)がありません。秘書ハブを起動し直すと入ります"), 500)
+    return FileResponse(path, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(path.name)}"})
+
+
+@app.get("/api/analysis/export/{eid}/muse")
+def analysis_export_muse(eid: str):
+    import analysis_export
+    try:
+        return {"text": analysis_export.muse_text(eid)}
+    except (ValueError, KeyError) as e:
+        return err(e, 404)
+
+
 @app.get("/api/goals")
 def get_goals(month: str = "", week: str = "", account: str = "main"):
     """目標タブ: 月・週の目標と実績・PDCA・施策の効き目(data/goals/。2026-12-07 社長 A)"""

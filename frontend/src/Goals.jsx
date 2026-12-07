@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { getGoals } from "./api.js";
+import { getGoals, startAnalysisExport, getAnalysisExport, getAnalysisMuse } from "./api.js";
 
 /* 目標タブ(2026-12-07 社長 A): 月と週を選ぶと、その期間の目標・実績・PDCA・施策の効き目が見られる。
    中身は ai-company/data/goals/(月=全体会議で戦略部、週=月曜の企画会議で決め、金曜の振り返り会議で実績を書く) */
@@ -88,6 +88,66 @@ function GoalBlock({ title, data, empty }) {
   );
 }
 
+// 分析のエクスポート(2026-12-08 社長): 期間を選んで押すと、秘書ハブが数字を集め、データ分析部が分析して Excel にする
+function ExportBox({ account, accountLabel, notify }) {
+  const today = new Date();
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const [start, setStart] = useState(iso(new Date(today.getFullYear(), today.getMonth(), 1)));
+  const [end, setEnd] = useState(iso(today));
+  const [job, setJob] = useState(null); // {id, status, posts, counts}
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!job || job.status === "done" || job.status === "error") return;
+    const t = setInterval(async () => {
+      try {
+        const s = await getAnalysisExport(job.id);
+        if (s.status !== "running") setJob((j) => ({ ...j, status: s.analysis ? "done" : "error" }));
+      } catch (e) { /* 次の回に見る */ }
+    }, 5000);
+    return () => clearInterval(t);
+  }, [job]);
+  const go = async () => {
+    setBusy(true);
+    try {
+      const r = await startAnalysisExport(account, start, end);
+      setJob({ ...r, status: "running" });
+    } catch (e) { notify?.(e.message, "error"); }
+    setBusy(false);
+  };
+  const copyMuse = async () => {
+    try {
+      const { text } = await getAnalysisMuse(job.id);
+      await navigator.clipboard.writeText(text);
+      notify?.("Muse に貼る文をコピーしました", "ok");
+    } catch (e) { notify?.(e.message, "error"); }
+  };
+  const xlsx = job && `/api/analysis/export/${encodeURIComponent(job.id)}/xlsx`;
+  return (
+    <section className="card g-block g-export">
+      <div className="card-head"><h3>分析をエクスポート</h3><span className="muted small">{accountLabel}・月と週の目標・今の達成率・投稿の一覧(当社 / Muse など)・分析結果を Excel に</span></div>
+      <div className="g-ex-row">
+        <label>から <input type="date" value={start} max={end} onChange={(e) => setStart(e.target.value)} /></label>
+        <label>まで <input type="date" value={end} min={start} onChange={(e) => setEnd(e.target.value)} /></label>
+        <button className="btn primary" disabled={busy || job?.status === "running" || !start || !end} onClick={go}>エクスポート</button>
+      </div>
+      {job && (
+        <div className="g-ex-st">
+          <p className="small">投稿 {job.posts}本({Object.entries(job.counts || {}).filter(([, v]) => v).map(([k, v]) => `${k} ${v}`).join("・") || "なし"})。
+            {job.status === "running" && " データ分析部が分析しています(数分かかります)…"}
+            {job.status === "done" && " 分析ができました。"}
+            {job.status === "error" && " データ分析部の分析が止まりました。数字の集計だけで書き出せます。"}</p>
+          {job.status !== "running" && (
+            <div className="g-ex-row">
+              <a className="btn primary" href={xlsx} download>Excel をダウンロード</a>
+              <button className="btn" onClick={copyMuse}>Muse に貼る文をコピー</button>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export default function Goals({ notify }) {
   const [sel, setSel] = useState({ month: "", week: "" });
   const [acc, setAcc] = useState("main");
@@ -129,6 +189,8 @@ export default function Goals({ notify }) {
                  empty={d.account === "all" ? "全社の月の目標はありません(アカウントに付かない目標があるときだけ、月初の全体会議で決めます)。" : "この月の目標はまだ作られていません(月初の全体会議で経営戦略部が決めます。月初の会議より前に新しい月の週が来るときは、水曜に仮で立てます)。"} />
       <GoalBlock title={`${accLabel}・${weekLabel(d.week)}(${d.week_range.replace(/\d{4}-/g, "").replace(/-/g, "/")})の目標`} data={d.week_goals}
                  empty={d.account === "all" ? "全社の週の目標はありません。" : "この週の目標はまだ作られていません(前の週の水曜 9:00 に経営戦略部が立て、10:00 からの翌週分の投稿づくりはそれを読んでから始めます。実績は金曜の振り返り会議で書きます)。"} />
+
+      <ExportBox account={d.account} accountLabel={accLabel} notify={notify} />
 
       <section className="card g-block">
         <div className="card-head"><h3>この週に判定する施策</h3><span className="muted small">data/improvements.md の確認日・判定日がこの週のもの</span></div>
