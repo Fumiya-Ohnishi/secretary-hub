@@ -102,13 +102,43 @@ export default function FloorPlan({ data, onOpenDept, focusName, onOpenLibrary }
     Object.values(refs.current).forEach((el) => el && ro.observe(el));  // 部屋の高さが変わっても測り直す
     return () => ro.disconnect();
   }, [depts.length, flows.length]);
-  // 部屋の中心どうしを結ぶ線のうち、部屋の外に出ている所だけ(部屋の縁から縁へ)
-  const edge = (r, dx, dy) => { const k = Math.min(dx ? (r.w / 2 + 6) / Math.abs(dx) : Infinity, dy ? (r.h / 2 + 6) / Math.abs(dy) : Infinity); return [r.x + r.w / 2 + dx * k, r.y + r.h / 2 + dy * k]; };
+  // 受け渡しの線は部屋の上を斜めに横切らず、部屋と部屋のすき間(通路)を通す(2026-12-07 社長「手紙が要素の下を通っていてへん」)
   const lineOf = (a, b) => {
     const A = boxes[a], B = boxes[b]; if (!A || !B) return null;
-    const dx = B.x + B.w / 2 - (A.x + A.w / 2), dy = B.y + B.h / 2 - (A.y + A.h / 2);
-    const [x1, y1] = edge(A, dx, dy), [x2, y2] = edge(B, -dx, -dy);
-    return `M${x1},${y1} L${x2},${y2}`;
+    const all = Object.values(boxes);
+    const cx = (r) => r.x + r.w / 2, cy = (r) => r.y + r.h / 2;
+    const rows = [...new Set(all.map((r) => Math.round(r.y)))].sort((p, q) => p - q);
+    const cols = [...new Set(all.map((r) => Math.round(r.x)))].sort((p, q) => p - q);
+    const W = all[0].w, rowBottom = (y) => Math.max(...all.filter((r) => Math.round(r.y) === y).map((r) => r.y + r.h));
+    // 縦の通路(列のすき間)の x。一番左の列の左・一番右の列の右も通路にする
+    const colGaps = [cols[0] - 9, ...cols.slice(1).map((x, i) => (cols[i] + W + x) / 2), cols[cols.length - 1] + W + 9];
+    // 横の通路(行のすき間)の y: その行の上・下
+    const gapAbove = (y) => { const i = rows.indexOf(y); return i > 0 ? (rowBottom(rows[i - 1]) + y) / 2 : y - 12; };
+    const gapBelow = (y) => { const i = rows.indexOf(y); return i < rows.length - 1 ? (rowBottom(y) + rows[i + 1]) / 2 : rowBottom(y) + 12; };
+    const ra = rows.indexOf(Math.round(A.y)), rb = rows.indexOf(Math.round(B.y));
+    const ca = cols.indexOf(Math.round(A.x)), cb = cols.indexOf(Math.round(B.x));
+    const pts = [];
+    if (ra === rb && Math.abs(ca - cb) === 1) { // 同じ行のとなり: 横にまっすぐ
+      const y = cy(A), dir = cb > ca ? 1 : -1;
+      pts.push([dir > 0 ? A.x + A.w : A.x, y], [dir > 0 ? B.x - 6 : B.x + B.w + 6, y]);
+    } else if (ra === rb) { // 同じ行で離れている: 上の通路を回る
+      const gy = gapAbove(Math.round(A.y));
+      pts.push([cx(A), A.y], [cx(A), gy], [cx(B), gy], [cx(B), B.y - 6]);
+    } else {
+      const down = rb > ra;
+      const y1 = down ? gapBelow(Math.round(A.y)) : gapAbove(Math.round(A.y));
+      const y2 = down ? gapAbove(Math.round(B.y)) : gapBelow(Math.round(B.y));
+      const end = down ? B.y - 6 : B.y + B.h + 6;
+      pts.push([cx(A), down ? A.y + A.h : A.y], [cx(A), y1]);
+      if (Math.abs(ra - rb) > 1) { // 間に行がある: 縦の通路を通る
+        const lo = Math.min(cx(A), cx(B)), hi = Math.max(cx(A), cx(B));
+        const inside = colGaps.filter((x) => x > lo && x < hi);
+        const gx = (inside.length ? inside : colGaps).reduce((p, q) => (Math.abs(q - cx(B)) < Math.abs(p - cx(B)) ? q : p));
+        pts.push([gx, y1], [gx, y2]);
+      }
+      pts.push([cx(B), y2], [cx(B), end]);
+    }
+    return "M" + pts.map(([x, y]) => `${Math.round(x)},${Math.round(y)}`).join(" L");
   };
 
   const counts = { run: 0, stop: 0, idle: 0 };

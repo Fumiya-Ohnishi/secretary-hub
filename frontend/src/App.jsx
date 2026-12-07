@@ -10,7 +10,7 @@ import { PostingAssistant, SearchPalette, Diagnostics, useHotkeys } from "./Extr
 
 // 直らないマイクのエラー(ハンズフリーを止める)。network は一時的なことが多いので、少し待って聞き直す
 const FATAL_MIC = ["not-allowed", "service-not-allowed", "audio-capture"];
-const PANEL_TABS = ["home", "content", "tasks", "docs", "jobs", "chat"];
+const PANEL_TABS = ["home", "goals", "content", "tasks", "docs", "jobs", "chat"];
 const LOG_KEY = "hub-log";
 
 function load(key, fallback) {

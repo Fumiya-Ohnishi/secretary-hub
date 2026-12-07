@@ -37,6 +37,7 @@ import adopt
 import agent
 import company
 import accounts
+import goals
 import proposals
 import reels
 import content
@@ -579,6 +580,15 @@ def add_account_set(body: AccountSetIn):
     """別アカウントを1つ足す(2026-11-12 社長: アカウントが増えても選べるように)"""
     try:
         return company.add_account_set(body.label, body.note)
+    except ValueError as e:
+        return err(e, 400)
+
+
+@app.get("/api/goals")
+def get_goals(month: str = "", week: str = "", account: str = "main"):
+    """目標タブ: 月・週の目標と実績・PDCA・施策の効き目(data/goals/。2026-12-07 社長 A)"""
+    try:
+        return goals.overview(month or None, week or None, account or "main")
     except ValueError as e:
         return err(e, 400)
 
