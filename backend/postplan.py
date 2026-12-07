@@ -70,6 +70,8 @@ async def make(week: str, account: str = "main", since: Optional[str] = None, pa
     import scheduler
     today = datetime.date.today()
     since = since or (today + datetime.timedelta(days=1)).isoformat()
+    if not (company.COMPANY_DIR / "data" / "goals" / account / "week" / f"{week}.json").exists():  # 投稿づくりは週の目標が立ってから(P-121)
+        return {"created": False, "reason": f"{week} の {account} の週の目標がまだありません(水曜 9:00 に立ててから作ります)"}
     posts = _drafts(week, account, since)
     if not posts:
         return {"created": False, "reason": f"{week} の {account} に、仕上げる下書き(予定日が {since} 以降)はありません"}
@@ -106,11 +108,11 @@ ONCE_FILE = Path(__file__).resolve().parent / "data" / "postplan_2026-12-07.done
 
 
 async def run_once() -> dict:
-    """一度だけ(2026-12-07 社長): 下書きのまま止まっている本アカウントの投稿(今週の明日以降の分・来週の分)の工程を起票する"""
+    """一度だけ(2026-12-07 社長): 下書きのまま止まっている本アカウントの今週の投稿(明日以降の分)の工程を起票する。来週分は水曜に作る"""
     if ONCE_FILE.exists():
         return {"skipped": True}
     out = {}
-    for wk in (content.current_week(0), content.current_week(1)):
+    for wk in (content.current_week(0),):
         try:
             out[wk] = await make(wk, "main")
         except Exception as e:
