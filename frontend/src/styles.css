@@ -1273,3 +1273,5 @@ select.status-sel { color-scheme: dark; }
 .chip2.g-wait { color: #9fb4ff; background: rgba(159,180,255,.12); }
 .chip2.g-off { color: var(--sub); background: rgba(255,255,255,.06); }
 @media (max-width: 640px) { .g-row { grid-template-columns: 1fr; } .g-pdca { grid-template-columns: 1fr; } }
+.g-block .card-head { flex-wrap: wrap; gap: 6px 12px; }
+.g-block .card-head h3 { white-space: nowrap; }
