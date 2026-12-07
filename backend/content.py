@@ -597,118 +597,124 @@ def _posted_plan(root: Optional[Path]) -> Tuple[List[Path], List[Path]]:
     return list(dict.fromkeys(originals)), folders
 
 
-def cleanup_media(dry_run: bool = False) -> dict:
-    """いらない画像・動画を、ドライブと Mac の両方から消す。ドライブの同期フォルダで消したものは Google ドライブの「ゴミ箱」に入り、30日は戻せる。
-    - いつでも: 作業用・テスト(_work・_test・_check…)で、どの投稿にも使われず7日たったもの
-    - 社長が一覧を見て「消してよい」と言ったあと(data/media_cleanup_ok.json): どの投稿にも使われず14日たったもの/
-      投稿済みになって7日たった投稿の元のファイル(「投稿ごと」の写しは残す)/投稿から60日たった「投稿ごと」のフォルダ(2026-11-29 社長 B)
-    - それまでは、消す予定の一覧を data/media_cleanup_preview.json に書くだけ"""
+def _week_month(wk: str) -> str:
+    """週の月(その週の木曜がある月)。例 2026-49 → 2026-12"""
+    y, w = (int(x) for x in wk.split("-"))
+    return (datetime.date.fromisocalendar(y, w, 4)).strftime("%Y-%m")
+
+
+def _keep_targets() -> Tuple[set, set]:
+    """まだ投稿していない投稿(下書き・承認待ち・承認済みなど。投稿済みでも写しの無いもの)が使う画像・動画(content/output/ からの相対)と、その投稿ごとのフォルダ"""
+    files, folders = set(), set()
+    md = media_dir()
+    for post in all_posts():
+        if post.get("status") == "投稿済み" and md and (md / post["week"] / POST_DIR_NAME / post_folder_name(post)).is_dir():
+            continue  # 投稿済みで「投稿ごと」の写しがあるものだけ、元を消してよい(写しが無ければ元を残す)
+        for rel in [m["path"] for m in post.get("media") or []] + ([post["cover"]["path"]] if (post.get("cover") or {}).get("path") else []):
+            if rel.startswith("content/output/"):
+                files.add(rel[len("content/output/"):])
+        folders.add(f"{post['week']}/{POST_DIR_NAME}/{post_folder_name(post)}")
+    return files, folders
+
+
+def _cleanup_plan(today: Optional[datetime.date] = None) -> List[Tuple[Path, Path, str]]:
+    """消すもの [(ファイル, 基準のフォルダ, 理由)](2026-12-08 社長 A・A)
+    - 作業用の元ファイル: その週が終わったら(翌週の月曜から)消す。まだ投稿していない投稿が使う分は残す。Mac の content/output の同じ週の分も消す(ドライブへ写し直さないように)
+    - 投稿ごと: 先月の分は残し、先々月の分を消す(例: 2月1日に12月の分)。まだ投稿していない投稿のフォルダは残す
+    - いつでも: 作業用・テスト(_work・_test・_check…)で、どの投稿にも使われず7日たったもの(週フォルダ以外も)"""
+    today = today or datetime.date.today()
+    this_week = "%d-%02d" % today.isocalendar()[:2]
+    first = today.replace(day=1)
+    last_month = (first - datetime.timedelta(days=1)).strftime("%Y-%m")
+    keep_files, keep_folders = _keep_targets()
     used, now = _referenced_names(), datetime.datetime.now().timestamp()
     md = media_dir()
-    roots = [r for r in (md, company.COMPANY_DIR / "content" / "output") if r and r.is_dir()]
-    ok = _cleanup_ok()
-    gone, size, pending, pend_size = [], 0, [], 0
-
-    def drop(f: Path, root: Path, allowed: bool):
-        nonlocal size, pend_size
-        try:
-            sz = f.stat().st_size
-        except OSError:
-            return
-        label = str(f.relative_to(root)) if root in f.parents else str(f)
-        if allowed:
-            size += sz
-            gone.append(label)
-            if not dry_run:
-                try:
-                    f.unlink()
-                except OSError:
-                    pass
-        else:
-            pend_size += sz
-            pending.append(label)
-
-    for root in roots:
+    out_dir = company.COMPANY_DIR / "content" / "output"
+    plan: List[Tuple[Path, Path, str]] = []
+    for root in [r for r in (md, out_dir) if r and r.is_dir()]:
         for f in sorted(root.rglob("*")):
-            if not f.is_file() or f.suffix.lower() not in MEDIA_EXT or POST_DIR_NAME in f.relative_to(root).parts:
-                continue  # 投稿ごとのフォルダ(写し)は、下の60日の決まりでだけ片づける
+            if not f.is_file() or f.suffix.lower() not in MEDIA_EXT:
+                continue
+            parts = f.relative_to(root).parts
+            if POST_DIR_NAME in parts:
+                continue
+            wk = parts[0] if parts and WEEK_RE.match(parts[0]) else ""
+            src_rel = "/".join(p for p in parts if p != RAW_DIR_NAME)  # content/output/ からの相対
+            if wk and wk < this_week:
+                if src_rel not in keep_files:
+                    plan.append((f, root, "週が終わった作業用の元ファイル"))
+                continue
             try:
-                why = _unneeded(f, root, used, now)
+                if _unneeded(f, root, used, now) == "work":
+                    plan.append((f, root, "作業用・テスト"))
             except OSError:
                 continue
-            if why == "work":
-                drop(f, root, True)
-            elif why == "unused":
-                old_enough = (now - f.stat().st_mtime) / 86400 >= 30  # 社長の確認前は、前の決まり(30日)のまま
-                drop(f, root, ok or old_enough)
-    originals, folders = _posted_plan(md)
-    for f in originals:
-        drop(f, md if md and md in f.parents else company.COMPANY_DIR, ok)
-    for d in folders:
-        for f in d.rglob("*"):
-            if f.is_file():
-                drop(f, md, ok)
-        if ok and not dry_run:
-            shutil.rmtree(d, ignore_errors=True)
+    if md and md.is_dir():
+        for wk in sorted(d for d in md.iterdir() if d.is_dir() and WEEK_RE.match(d.name)):
+            if _week_month(wk.name) >= last_month:
+                continue
+            for leaf in sorted((wk / POST_DIR_NAME).glob("*/*")) if (wk / POST_DIR_NAME).is_dir() else []:
+                if leaf.is_dir() and str(leaf.relative_to(md)) not in keep_folders:
+                    plan += [(f, md, "先々月の投稿ごと") for f in sorted(leaf.rglob("*")) if f.is_file()]
+    return plan
+
+
+def cleanup_media(dry_run: bool = False) -> dict:
+    """いらない画像・動画を、ドライブと Mac の両方から消す(決まりは _cleanup_plan)。
+    ドライブの同期フォルダで消したものは Google ドライブの「ゴミ箱」に入り、30日は戻せる"""
+    plan = _cleanup_plan()
+    gone, size, why = [], 0, {}
+    for f, root, reason in plan:
+        try:
+            sz = f.stat().st_size
+            if not dry_run:
+                f.unlink()
+        except OSError:
+            continue
+        size += sz
+        why[reason] = why.get(reason, 0) + 1
+        gone.append(str(f.relative_to(root)) if root in f.parents else str(f))
     if not dry_run:
-        for root in roots:
+        for root in [r for r in (media_dir(), company.COMPANY_DIR / "content" / "output") if r and r.is_dir()]:
             for d in sorted((p for p in root.rglob("*") if p.is_dir()), key=lambda p: len(p.parts), reverse=True):
                 try:
+                    for junk in d.glob(".DS_Store"):
+                        junk.unlink()
                     d.rmdir()  # 空になったフォルダだけ消える
                 except OSError:
                     pass
     result = {"at": datetime.datetime.now().isoformat(timespec="seconds"), "count": len(gone),
-              "mb": round(size / 1e6, 1), "files": gone[:500], "dry_run": dry_run,
-              "pending_count": len(pending), "pending_mb": round(pend_size / 1e6, 1), "confirmed": ok}
+              "mb": round(size / 1e6, 1), "files": gone[:500], "dry_run": dry_run, "reasons": why}
     if not dry_run:
         CLEAN_LOG.parent.mkdir(parents=True, exist_ok=True)
         CLEAN_LOG.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
-        if not ok:  # 社長の確認用の一覧(会社のフォルダに置く。秘書ハブの自動保存で秘書にも届く)
-            prev = {"at": result["at"], "count": len(pending), "mb": result["pending_mb"],
-                    "how": "社長が「消してよい」と言ったら、秘書が data/media_cleanup_ok.json を作る。それまでは消さない",
-                    "files": pending[:2000]}
-            pp = company.COMPANY_DIR / CLEAN_PREVIEW_REL
-            pp.parent.mkdir(parents=True, exist_ok=True)
-            pp.write_text(json.dumps(prev, ensure_ascii=False, indent=1), encoding="utf-8")
     return result
 
 
 def cleanup_media_preview() -> dict:
-    """消す予定の一覧を作り直して、フォルダごとの件数で返す(秘書画面で見せる。消さない)。
-    一覧のファイルは平日1回の片づけのときに書かれる。ここではそれを待たずに作り直す"""
-    used, now = _referenced_names(), datetime.datetime.now().timestamp()
+    """次の片づけで消すものを、フォルダごとの件数で返す(秘書画面で見せる。消さない)"""
     md = media_dir()
-    roots = [r for r in (md, company.COMPANY_DIR / "content" / "output") if r and r.is_dir()]
+    groups: dict = {}
+    total = 0
     files = []
-    for root in roots:
-        for f in sorted(root.rglob("*")):
-            if not f.is_file() or f.suffix.lower() not in MEDIA_EXT or POST_DIR_NAME in f.relative_to(root).parts:
-                continue
-            try:
-                if _unneeded(f, root, used, now) == "unused":
-                    files.append((str(f.relative_to(root)), f.stat().st_size))
-            except OSError:
-                continue
-    originals, folders = _posted_plan(md)
-    for f in originals + [x for d in folders for x in d.rglob("*") if x.is_file()]:
+    for f, root, reason in _cleanup_plan():
         try:
-            files.append((str(f.relative_to(md)) if md and md in f.parents else str(f), f.stat().st_size))
+            sz = f.stat().st_size
         except OSError:
             continue
-    groups: dict = {}
-    for name, sz in files:
-        k = "/".join(Path(name).parts[:2]) or name
+        name = str(f.relative_to(root))
+        files.append(name)
+        total += sz
+        k = ("ドライブ " if root == md else "Mac ") + "/".join(Path(name).parts[:2]) + f"({reason})"
         g = groups.setdefault(k, {"n": 0, "mb": 0.0})
         g["n"] += 1
         g["mb"] = round(g["mb"] + sz / 1e6, 1)
-    total = round(sum(sz for _, sz in files) / 1e6, 1)
-    prev = {"at": datetime.datetime.now().isoformat(timespec="seconds"), "count": len(files), "mb": total,
-            "how": "社長が「消してよい」と言ったら、秘書が data/media_cleanup_ok.json を作る。それまでは消さない",
-            "groups": groups, "files": [n for n, _ in files][:2000]}
-    if not _cleanup_ok():
-        pp = company.COMPANY_DIR / CLEAN_PREVIEW_REL
-        pp.parent.mkdir(parents=True, exist_ok=True)
-        pp.write_text(json.dumps(prev, ensure_ascii=False, indent=1), encoding="utf-8")
+    prev = {"at": datetime.datetime.now().isoformat(timespec="seconds"), "count": len(files), "mb": round(total / 1e6, 1),
+            "how": "平日に1日1回、秘書ハブが消す(2026-12-08 社長: 元ファイルは週明け・投稿ごとは先々月の分)。ドライブのゴミ箱で30日は戻せる",
+            "groups": groups, "files": files[:2000]}
+    pp = company.COMPANY_DIR / CLEAN_PREVIEW_REL
+    pp.parent.mkdir(parents=True, exist_ok=True)
+    pp.write_text(json.dumps(prev, ensure_ascii=False, indent=1), encoding="utf-8")
     return prev
 
 

@@ -266,10 +266,6 @@ async def media_loop():
                 r = await asyncio.to_thread(content.cleanup_media)
                 if r["count"]:
                     print(f"  いらない画像・動画 {r['count']} 件({r['mb']}MB)を片づけました(ドライブのゴミ箱で30日は戻せます)")
-                if r.get("pending_count") and not r.get("confirmed") and not _clean_state.get("asked"):
-                    _clean_state["asked"] = True  # 社長の判断が要る: 消す予定の一覧を見て「消してよい」と言ってもらう(1回だけ知らせる)
-                    scheduler.notify("ドライブの片づけの確認", f"投稿済みの元の画像・動画など {r['pending_count']} 件({r['pending_mb']}MB)を消す予定です。"
-                                     "秘書に「ドライブの片づけの一覧を見せて」と言ってください(消すのは社長の OK のあと)。", "info")
             await asyncio.to_thread(content.organize_posts)  # 投稿ごとのフォルダ(媒体別)に、使う画像・動画とキャプションを写す
             gone = await asyncio.to_thread(content.prune_local_media)  # 写し終わった古いものを Mac から消す
             if gone:
