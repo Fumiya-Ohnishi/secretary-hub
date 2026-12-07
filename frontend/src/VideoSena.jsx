@@ -8,11 +8,13 @@ import React, { useEffect, useRef } from "react";
 const BASE = import.meta.env.BASE_URL;
 const src = (n) => `${BASE}sena_video/${n}.mp4`;
 const LOOPS = new Set(["idle", "talk"]);       // くり返す動画(行って戻る形に作ってある)
-const GESTURES = ["point", "open"];            // 話している途中に一回だけ入れる身振り
 // どの動画があるかは sena_video/manifest.json に書く(無い動画は使わない。think・nod は Gemini で作ったら足す)
+// 話している途中に入れる身振りは、最後まで口が動き続ける動画だけ(manifest の speakGestures)。
+// point・open は途中から口を閉じるので、話している間には入れない(2026-12-07 社長「まだ話してるのに口が閉じてる」→ A)
 let HAVE = new Set(["idle", "talk"]);
+let GESTURES = [];
 const ready = fetch(`${BASE}sena_video/manifest.json`, { cache: "no-cache" }).then((r) => r.json())
-  .then((m) => { HAVE = new Set(m.clips || []); }).catch(() => {});
+  .then((m) => { HAVE = new Set(m.clips || []); GESTURES = (m.speakGestures || []).filter((g) => HAVE.has(g)); }).catch(() => {});
 
 export default function VideoSena({ mood, speaking, state }) {
   const aRef = useRef(null), bRef = useRef(null);
@@ -49,7 +51,7 @@ export default function VideoSena({ mood, speaking, state }) {
       if (!sp && st === "listening" && HAVE.has("nod")) { if (c.name !== "nod") play("nod"); return; }
       if (sp) {
         if (!nextGesture.current) nextGesture.current = now + 1500 + Math.random() * 1500;
-        if (now > nextGesture.current) {
+        if (GESTURES.length && now > nextGesture.current) {
           nextGesture.current = now + 4500 + Math.random() * 3500;
           return play(GESTURES[Math.floor(Math.random() * GESTURES.length)]);
         }
@@ -62,8 +64,8 @@ export default function VideoSena({ mood, speaking, state }) {
     return () => clearInterval(tick);
   }, []);
 
-  // 喜んだ瞬間は両手を広げる
-  useEffect(() => { if (mood === "pleased") play("open"); }, [mood]);
+  // 喜んだ瞬間は両手を広げる(話している間は口が合わないので入れない)
+  useEffect(() => { if (mood === "pleased" && !want.current.speaking && GESTURES.includes("open")) play("open"); }, [mood]);
 
   const style = { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: "center 18%",
                   transition: "opacity .3s ease", opacity: 0 };
