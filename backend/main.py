@@ -1395,6 +1395,16 @@ async def chat_stream(body: ChatIn):
 
 # ---------- フロント配信(ビルド済み) ----------
 DIST = BASE.parent / "frontend" / "dist"
+
+
+@app.middleware("http")
+async def _no_cache_live2d(request, call_next):
+    # Live2D のモデルは名前を変えずに入れ替えるので、ブラウザに古いものを使わせない(2026-12-07 腕を付けたのに古いモデルが出た)
+    resp = await call_next(request)
+    if request.url.path.startswith("/live2d/") or request.url.path in ("/", "/index.html", "/reel.html"):
+        resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
 if DIST.exists():
     # dist 全体を配信する(assets だけでなく faces/・live2d/ も)。API は上で先に登録済みなので優先される
     app.mount("/", StaticFiles(directory=DIST, html=True), name="frontend")
