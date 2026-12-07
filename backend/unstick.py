@@ -38,3 +38,31 @@ async def run_once() -> dict:
     DONE_FILE.write_text(f"closed={closed}\nreopened={reopened}\n")
     print(f"止まっていた作業: 完了で締めた {len(closed)}件・再開 {len(reopened)}件")
     return {"closed": closed, "reopened": reopened}
+
+
+DONE_FILE2 = Path(__file__).resolve().parent / "data" / "unstick_acceptance_2026-12-08.done"
+
+
+async def run_once_acceptance() -> dict:
+    """一度だけ(2026-12-08 夜): 工程に関係のない完了条件(原稿の工程の「動画の大きさ」「品質管理の合格」など)で止まった作業を再開する。
+    原因は workcheck.py で直した(関係のない項目は秘書ハブが「対象外」にする)。止まった回数の印を消して「未着手」に戻す"""
+    if DONE_FILE2.exists():
+        return {"skipped": True}
+    tasks = await company.list_tasks()
+    reopened = []
+    for t in tasks:
+        note = t.get("note") or ""
+        if t.get("status") not in ("未着手", "進行中") or "完了条件が未合格" not in note or MARK not in note:
+            continue
+        try:
+            await company.update_task(t["key"], status="未着手", note=note.replace(MARK, "作業が止まっていた")
+                                      + " / 12/08 秘書: 工程に関係のない完了条件で止まっていたのを直したので再開(引き継ぎメモから続ける)",
+                                      next_action="秘書: 部署に続きを頼む(引き継ぎメモから)")
+            reopened.append(t.get("id"))
+        except Exception as e:
+            print("止まった作業の再開でエラー:", t.get("id"), e)
+            return {"error": str(e), "reopened": reopened}  # Notion に届かないときは印を付けず、次の起動でやり直す
+    DONE_FILE2.parent.mkdir(exist_ok=True)
+    DONE_FILE2.write_text(f"reopened={reopened}\n")
+    print(f"完了条件で止まっていた作業を再開: {len(reopened)}件 {reopened}")
+    return {"reopened": reopened}

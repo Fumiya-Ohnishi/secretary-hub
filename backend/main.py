@@ -77,6 +77,10 @@ async def _unstick_once():
     try:
         import unstick
         await unstick.run_once()
+        r = await unstick.run_once_acceptance()  # 工程に関係のない完了条件で止まった作業の再開(2026-12-08 夜)
+        if r.get("reopened"):
+            import scheduler
+            await scheduler.advance()
     except Exception as e:
         print("止まった作業の片づけに失敗:", e)
 

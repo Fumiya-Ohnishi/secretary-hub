@@ -53,8 +53,35 @@ def _item(i: str, cat: str, desc: str, steps: List[str]) -> dict:
     return {"id": i, "category": cat, "description": desc, "steps": steps, "passes": False, "evidence": ""}
 
 
+# 2026-12-08: 工程ごとに作る物が違うのに、原稿の工程にも「動画を書き出した」「品質管理の合格」が入り、合格できずに止まっていた(T-958)。
+# 部署ごとに、その工程で作らない物の項目を外す。品質管理が別の工程にある作業(qa_step)には「品質管理の合格」を入れない
+NO_VIDEO = ("ライティング", "企画", "デザイン", "画像", "SNS運用", "品質管理", "戦略", "分析", "収益化")
+NO_IMAGE = ("ライティング", "企画", "映像", "SNS運用", "品質管理", "戦略", "分析", "収益化")
+HUB_NA = "秘書ハブ: この工程では作らない"
+
+
+def _not_for(job: dict, item_id: str, category: str) -> str:
+    """この作業に関係のない項目なら、その理由。関係があれば空"""
+    dept = job.get("department", "")
+    if item_id == "qa" and (job.get("qa_step") or dept == "品質管理"):
+        return "品質管理部の点検は、この後の別の工程で受ける" if dept != "品質管理" else "品質管理部の作業そのもの"
+    if category == "動画" and dept in NO_VIDEO:
+        return f"動画は映像部の工程で作る({DEPT_JA.get(dept, dept)}の工程では作らない)"
+    if (category == "画像" or item_id == "images") and dept in NO_IMAGE:
+        return f"画像はデザイン部の工程で作る({DEPT_JA.get(dept, dept)}の工程では作らない)"
+    return ""
+
+
+DEPT_JA = {"ライティング": "ライティング部", "企画": "企画編集部", "デザイン": "デザイン部", "画像": "画像制作部", "映像": "映像制作部",
+           "SNS運用": "SNS運用部", "品質管理": "品質管理部", "戦略": "経営戦略部", "分析": "データ分析部", "収益化": "収益化部"}
+
+
 def default_criteria(job: dict) -> List[dict]:
-    """作業の内容から、当社の決まり(playbooks)に沿った完了条件を作る"""
+    """作業の内容から、当社の決まり(playbooks)に沿った完了条件を作る(その工程で作らない物の項目は入れない)"""
+    return [i for i in _all_criteria(job) if not _not_for(job, i["id"], i["category"])]
+
+
+def _all_criteria(job: dict) -> List[dict]:
     text = f"{job.get('title', '')} {job.get('instruction', '')}"
     items = [_item("saved", "共通", "成果物を所定のフォルダに保存した(evidence に保存した場所を書く)",
                    ["保存したファイルの場所を確かめる"])]
@@ -66,7 +93,7 @@ def default_criteria(job: dict) -> List[dict]:
                            ["書き出した画像・動画の隅を拡大して見る", "キャプションの AI の行を確かめる"]))
     if _has(text, VIDEO_WORDS):
         items += [
-            _item("video_size", "動画", "縦 1080×1920 で書き出した", ["ffprobe で幅と高さを測る"]),
+            _item("video_size", "動画", "縦 9:16 で、決まりの大きさで書き出した(Edits の書き出しは 4K=2160×3840。playbooks/edits_reel.md)", ["ffprobe で幅と高さを測る"]),
             _item("voice_ok", "動画", "声の確認(voice_check)が合格した(P-017)", ["voice_check を動かし、終了コード 0 を確かめる"]),
             _item("audio_in", "動画", "BGM・効果音が書き出した最後のファイルに入っている(reel_format §6 の数字を audio_check.md に残した)",
                   ["md5 で _base と完成が違うことを確かめる", "volumedetect で BGM のすき間と効果音の所を測る"]),
@@ -97,6 +124,19 @@ def prepare(job: dict) -> str:
     rel_a = ap.relative_to(company.COMPANY_DIR)
     rel_h = hp.relative_to(company.COMPANY_DIR)
     try:
+        if ap.exists():  # 前に作った一覧で、この工程に関係のない項目は秘書ハブが「対象外」にする(項目は消さない)
+            try:
+                data = json.loads(ap.read_text(encoding="utf-8"))
+                changed = False
+                for it in data.get("items") or []:
+                    why = _not_for(job, it.get("id", ""), it.get("category", ""))
+                    if why and it.get("passes") is not True and it.get("passes") != "対象外":
+                        it["passes"], it["evidence"] = "対象外", f"{HUB_NA}({why})"
+                        changed = True
+                if changed:
+                    ap.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+            except Exception:
+                pass
         if not ap.exists():
             ap.parent.mkdir(parents=True, exist_ok=True)
             data = {"task_key": job.get("task_key"), "title": job.get("title", ""),
@@ -206,6 +246,8 @@ def item_ok(i: dict, since: float = 0.0) -> bool:
         return False
     # 声の確認: 道具は1文字でも違えば「要確認」(音声認識の聞き違いでも)。社長が耳で聞いて OK にした(確認タスクの番号を書く)なら合格(P-017 の耳の確認)
     if i.get("id") == "voice_ok" and p == "社長の耳で確認" and PRESIDENT_RE.search(ev):
+        return True
+    if p == "対象外" and ev.startswith(HUB_NA):  # 秘書ハブが工程から見て外した項目(作った物で数え直さない)
         return True
     if p == "対象外" and ev.strip():
         cat = i.get("category")
