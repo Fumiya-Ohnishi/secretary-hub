@@ -132,7 +132,7 @@ def _reel_video(spec_path: Path, given: str) -> Path:
     import os
     if os.getenv("MEDIA_DIR"):
         md = Path(os.environ["MEDIA_DIR"])
-        cands += [md / week / name, md / name]
+        cands += [md / week / "作業用の元ファイル" / name, md / week / name, md / name]
     for c in cands:
         if c.exists():
             return c.resolve()

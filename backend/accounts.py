@@ -356,8 +356,13 @@ def crosspost_candidates(platform: str) -> List[dict]:
             continue
         post = content._post(path)
         posted = _posted_on(meta.get("also_posted", ""), platform)
+        wk = path.parent.name
+        y, w = (int(x) for x in wk.split("-"))
+        mon = datetime.date.fromisocalendar(y, w, 1)
         post.update({
-            "week": path.parent.name,
+            "week": wk,
+            "week_label": f"{w}週({mon.month}/{mon.day}〜{(mon + datetime.timedelta(days=6)).month}/{(mon + datetime.timedelta(days=6)).day})",
+            "month": content._week_month(wk),
             "recommended": explicit,
             "reason": meta.get("crosspost_note", "") or ("SNS運用部のおすすめ" if explicit else "承認済みのリール(縦長のまま出せる)"),
             "ready": meta.get("status") in READY,
@@ -366,7 +371,7 @@ def crosspost_candidates(platform: str) -> List[dict]:
         out.append(post)
     # まだ出していないもの → おすすめ → 新しい順
     out.sort(key=lambda p: (bool(p["posted_on"]), not p["recommended"], not p["ready"]))
-    return out[:40]
+    return out[:300]
 
 
 def mark_crossposted(platform: str, rel: str, date: Optional[str] = None, undo: bool = False) -> dict:

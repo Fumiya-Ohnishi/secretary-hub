@@ -292,8 +292,23 @@ function Crosspost({ data, platform, notify, onDone }) {
   const [view, setView] = useState(null);
   const [busy, setBusy] = useState("");
   const [resultsFor, setResultsFor] = useState("");
-  const todo = data.crosspost.filter((p) => !p.posted_on);
-  const done = data.crosspost.filter((p) => p.posted_on);
+  // 月で絞って、週ごとにまとめる(2026-12-08 社長「どの週の投稿か・いつ上げたのかが分かりにくい」)
+  const months = [...new Set(data.crosspost.map((p) => p.month).filter(Boolean))].sort().reverse();
+  const [month, setMonth] = useState("");
+  const shown = data.crosspost.filter((p) => !month || p.month === month);
+  const todo = shown.filter((p) => !p.posted_on);
+  const done = shown.filter((p) => p.posted_on);
+  const md = (s) => (s || "").slice(5, 10).replace("-", "/").replace(/^0/, "").replace("/0", "/");
+  const byWeek = (list) => {
+    const g = {};
+    list.forEach((p) => { (g[p.week] = g[p.week] || []).push(p); });
+    return Object.keys(g).sort().reverse().map((w) => (
+      <React.Fragment key={w}>
+        <li className="xp-week">{g[w][0].week_label || w}<span className="muted small"> ・ {g[w].length}本</span></li>
+        {g[w].map(row)}
+      </React.Fragment>
+    ));
+  };
   const mark = async (p) => {
     setBusy(p.path);
     try { await markCrossposted(platform, p.path); notify(`${data.name}に「${p.title}」を投稿済みにしました`, "ok"); onDone(); }
@@ -312,13 +327,17 @@ function Crosspost({ data, platform, notify, onDone }) {
       <div className="xp-main">
         <div className="xp-title">
           {p.recommended && <span className="badge s-ask">おすすめ</span>}
-          <span className="muted small">{p.week}</span> {p.title}
+          {p.title}
+        </div>
+        <div className="xp-dates small">
+          <span>Instagram: {p.posted ? `${md(p.posted)} に投稿` : p.scheduled ? `${md(p.scheduled)} 予定` : "日付なし"}</span>
+          <span>{data.name}: {p.posted_on ? (/^\d/.test(p.posted_on) ? `${md(p.posted_on)} に投稿` : "投稿済み") : "まだ"}</span>
         </div>
         <div className="muted small">{p.reason}{!p.ready && "(まだ承認前。承認されてから出す)"}</div>
       </div>
       <div className="xp-act">
         <button className="btn" onClick={() => setView(p)}>見る</button>
-        {p.posted_on ? <><span className="muted small">投稿済み {p.posted_on}</span>
+        {p.posted_on ? <>
             <button className="btn sm primary" onClick={() => setResultsFor(resultsFor === p.path ? "" : p.path)}>結果</button>
             <button className="btn sm" disabled={busy === p.path} onClick={() => unmark(p)} title="間違えて押したとき">取り消す</button></>
           : <button className="btn primary" disabled={!p.ready || busy === p.path} onClick={() => mark(p)}>投稿した</button>}
@@ -328,10 +347,17 @@ function Crosspost({ data, platform, notify, onDone }) {
   </React.Fragment>);
   return (
     <div className="card">
-      <div className="card-head"><h3>{data.name}に出すとよい投稿</h3><span className="muted small">Instagram のリールをそのまま流用・未投稿が上</span></div>
-      {todo.length ? <ul className="xp-list">{todo.map(row)}</ul>
-        : <div className="empty">今出せる候補はありません。リールが承認されるか、SNS運用部がおすすめを付けるとここに出ます。</div>}
-      {done.length > 0 && <details className="xp-done"><summary className="muted small">投稿済み {done.length}件</summary><ul className="xp-list">{done.map(row)}</ul></details>}
+      <div className="card-head"><h3>{data.name}に出すとよい投稿</h3>
+        <span className="xp-month">
+          <select value={month} onChange={(e) => setMonth(e.target.value)} aria-label="月を選ぶ">
+            <option value="">すべての月</option>
+            {months.map((m) => <option key={m} value={m}>{Number(m.slice(0, 4))}年{Number(m.slice(5))}月</option>)}
+          </select>
+        </span></div>
+      <div className="muted small" style={{ marginBottom: 8 }}>Instagram のリールをそのまま流用。まだ出していないものを週ごとに(新しい週が上)</div>
+      {todo.length ? <ul className="xp-list">{byWeek(todo)}</ul>
+        : <div className="empty">{month ? "この月に、まだ出していない候補はありません。" : "今出せる候補はありません。"}リールが承認されるか、SNS運用部がおすすめを付けるとここに出ます。</div>}
+      {done.length > 0 && <details className="xp-done"><summary className="muted small">投稿済み {done.length}件</summary><ul className="xp-list">{byWeek(done)}</ul></details>}
       <div className="muted small" style={{ marginTop: 8 }}>
         {platform === "tiktok" ? "AI生成コンテンツの表示は、欄があればオン(無ければ動画とキャプションの表示でよい)"
           : "「改変または合成されたコンテンツ」は「はい」"}。動画の中とキャプションの「AIで作ったキャラクター」の表示は消さない。
