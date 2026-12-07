@@ -91,6 +91,9 @@ export const getProposals = (service) => call("GET", `/api/proposals${service ? 
 export const addProposal = (p) => call("POST", "/api/proposals", p);
 export const patchProposal = (id, p) => call("PATCH", `/api/proposals/${encodeURIComponent(id)}`, p);
 export const proposalRevenue = (id, amount, date) => call("POST", `/api/proposals/${encodeURIComponent(id)}/revenue`, { amount, date });
+export const startAnalysisExport = (account, start, end) => call("POST", "/api/analysis/export", { account, start, end });
+export const getAnalysisExport = (id) => call("GET", `/api/analysis/export/${encodeURIComponent(id)}`);
+export const getAnalysisMuse = (id) => call("GET", `/api/analysis/export/${encodeURIComponent(id)}/muse`);
 export const getGoals = (month = "", week = "", account = "main") => call("GET", `/api/goals?month=${encodeURIComponent(month)}&week=${encodeURIComponent(week)}&account=${encodeURIComponent(account)}`);
 export const getKnowledge = () => call("GET", "/api/knowledge");
 export const searchKnowledge = (q) => call("GET", `/api/knowledge/search?q=${encodeURIComponent(q)}`);

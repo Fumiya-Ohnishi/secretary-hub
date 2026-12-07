@@ -421,6 +421,11 @@ def decide_task_status(job: dict, files: List[str]) -> tuple:
     makes_posts = (DEPT_FULL.get(job.get("department", ""), "") in CHECKED_DEPARTMENTS
                    or job.get("department") in ("品質管理", "Codex"))
     prior = set(job.get("waiting_before") or [])
+    if makes_posts:  # リールの動画の点検(2026-12-08 社長): Instagram 用の動画が無い・見つからないリールは下書きに戻す(承認待ちに数えない)
+        try:
+            content.guard_reels([f for f in files if POST_FILE_RE.match(f)])
+        except Exception as e:
+            print("リールの動画の点検に失敗:", e)
     for f in files if makes_posts else []:
         if POST_FILE_RE.match(f) and f not in prior:
             try:

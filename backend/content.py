@@ -442,25 +442,66 @@ def organize_posts() -> int:
     n = 0
     for wd in sorted(p for p in drafts_dir().glob("*") if p.is_dir() and p.name in weeks):
         used: Dict[str, int] = {}
-        for f in sorted(wd.glob("[0-9]*.md")):
+        posts = []
+        for f in sorted(wd.glob("*.md")):
+            if f.name.startswith("_"):
+                continue
             try:
-                post = _post(f)
+                posts.append((f, _post(f)))
             except Exception:
                 continue
-            if post["status"] not in ORGANIZE_STATUSES:
+        by_id = {p["id"]: p for _, p in posts}
+        for f, post in posts:
+            if not f.name[:1].isdigit() or post["status"] not in ORGANIZE_STATUSES:
                 continue
             name = post_folder_name(post)
             used[name] = used.get(name, 0) + 1
             if used[name] > 1:
                 name += f"_{f.stem}"
-            n += _organize_one(post, root / wd.name / POST_DIR_NAME / name)
+            n += _organize_one(post, root / wd.name / POST_DIR_NAME / name, _cross_texts(post, by_id))
     return n
+
+
+CROSS_DIR = "TikTok・YouTube用"
+CROSS_SUFFIX = {"-yt": "youtube", "-tt": "tiktok"}  # IG のリールの id に付けた、TikTok・YouTube の投稿ファイルの id(playbooks/youtube.md ⑦)
+
+
+def _texts(post: dict) -> Dict[str, str]:
+    """投稿ごとのフォルダに入れる文字のファイル(名前 → 中身)。
+    YouTube は投稿のときにタイトルと説明欄を別々に貼るので、2つに分ける(2026-12-08 社長)"""
+    if post.get("article"):
+        return {"本文.txt": post["article"]["title"] + "\n\n" + post["article"]["plain"]}
+    cap = post.get("caption") or ""
+    if post.get("platform") == "youtube":
+        return {k: v for k, v in (("タイトル.txt", post.get("title") or ""), ("説明欄.txt", cap)) if v}
+    return {"キャプション.txt": cap} if cap else {}
+
+
+def _cross_texts(post: dict, by_id: Dict[str, dict]) -> Dict[str, str]:
+    """Instagram のリールのフォルダの「TikTok・YouTube用」に、TikTok・YouTube の投稿ファイルのタイトル・説明欄・キャプションも入れる
+    (2026-12-08 社長「YouTube はタイトルとキャプションが要るので、動画と一緒に文字のファイルも」)"""
+    if post.get("platform") != "instagram" or not post.get("media_other"):
+        return {}
+    out = {}
+    for suf, plat in CROSS_SUFFIX.items():
+        sib = by_id.get(post["id"] + suf)
+        if not sib or sib.get("platform") != plat or sib.get("status") not in ORGANIZE_STATUSES + ("投稿済み",):  # 点検に通った文だけ
+            continue
+        label = PLATFORM_JA[plat]
+        for name, text in _texts(sib).items():
+            out[f"{CROSS_DIR}/{label}_{name}"] = text
+    # 専用の投稿ファイルが無い(まだ通っていない)媒体は、Instagram の題と本文で代わりに入れる(playbooks/youtube.md ⑦: 題は IG の題・説明欄は IG の本文から)
+    if not any(k.startswith(f"{CROSS_DIR}/YouTube_") for k in out):
+        out.update({f"{CROSS_DIR}/YouTube_{k}": v for k, v in _texts(dict(post, platform="youtube")).items()})
+    if not any(k.startswith(f"{CROSS_DIR}/TikTok_") for k in out):
+        out.update({f"{CROSS_DIR}/TikTok_{k}": v for k, v in _texts(dict(post, platform="tiktok")).items()})
+    return out
 
 
 MANIFEST = "_元のファイル.json"  # 投稿ごとのフォルダの中: 写しの名前 → 元の場所・投稿ファイル・投稿日(片づけと画面の見本に使う)
 
 
-def _organize_one(post: dict, dst_dir: Path) -> int:
+def _organize_one(post: dict, dst_dir: Path, extra_texts: Optional[Dict[str, str]] = None) -> int:
     """1本の投稿の画像・動画とキャプションを「投稿ごと」のフォルダに写す。写した数を返す"""
     want: Dict[str, Path] = {}
     origin: Dict[str, str] = {}
@@ -482,12 +523,10 @@ def _organize_one(post: dict, dst_dir: Path) -> int:
     for j, m in enumerate(post.get("media_other") or [], 1):  # TikTok・YouTube 用の版は、同じ投稿のフォルダの中の別のフォルダへ
         src = _src(m["path"])
         if src:
-            fname = f"TikTok・YouTube用/動画{'' if j == 1 else j}{src.suffix.lower()}"
+            fname = f"{CROSS_DIR}/動画{'' if j == 1 else j}{src.suffix.lower()}"
             want[fname], origin[fname] = src, m["path"]
-    text = post.get("caption") or ""
-    if post.get("article"):
-        text = post["article"]["title"] + "\n\n" + post["article"]["plain"]
-    if not want and not text and not dst_dir.exists():
+    texts = {**_texts(post), **(extra_texts or {})}
+    if not want and not texts and not dst_dir.exists():
         return 0
     n = 0
     dst_dir.mkdir(parents=True, exist_ok=True)
@@ -498,8 +537,9 @@ def _organize_one(post: dict, dst_dir: Path) -> int:
             continue
         shutil.copy2(src, dst)
         n += 1
-    if text:
-        tf = dst_dir / ("本文.txt" if post.get("article") else "キャプション.txt")
+    for tname, text in texts.items():
+        tf = dst_dir / tname
+        tf.parent.mkdir(parents=True, exist_ok=True)
         if not tf.exists() or tf.read_text(encoding="utf-8") != text:
             tf.write_text(text, encoding="utf-8")
     mf = dst_dir / MANIFEST
@@ -881,3 +921,98 @@ def set_scheduled(rel: str, date: str) -> dict:
     meta["scheduled"] = f"{date} {time_part}".strip()
     path.write_text(dump(meta, body))
     return _post(path)
+
+
+# ---------- リールの動画の点検(2026-12-08 社長「Instagram 用の動画が無い・見つからないリールは、下書きに戻して映像部に直させる」) ----------
+REEL_GUARD_FROM = "2026-12-08"  # Edits で2つの版を作るようにした日。これより前の予定のリールは見ない
+REEL_GUARD_FILE = Path(__file__).resolve().parent / "data" / "reel_guard.json"  # 下書きに戻して、まだ映像部に頼んでいない投稿
+
+
+def reel_video_problem(post: dict) -> str:
+    """Instagram のリールで、投稿する動画(Instagram 用の版 <名前>_igmusic.mp4)が無い・見つからないなら、その理由。問題が無ければ空"""
+    if post.get("platform") != "instagram" or post.get("format") != "reel":
+        return ""
+    vids = [m for m in post.get("media") or [] if m["kind"] == "video"]
+    ig = [m for m in vids if IG_MUSIC_MARK in Path(m["path"]).stem]
+    if not ig:
+        return ("Instagram 用の版(<名前>_igmusic.mp4)が assets にありません" if vids else "動画が assets にありません")
+    gone = [m["name"] for m in ig if not m.get("exists")]
+    return f"動画のファイルが見つかりません: {'・'.join(gone)}" if gone else ""
+
+
+def guard_reels(files: Optional[List[str]] = None) -> List[dict]:
+    """承認待ちのリールの動画を確かめ、問題があれば下書きに戻して理由を書く(品質管理に通さない)。戻した投稿を返し、REEL_GUARD_FILE に積む
+    files を渡すとそれだけ、無ければ先週〜来週の全部を見る"""
+    if files is None:
+        weeks = {current_week(i) for i in (-1, 0, 1)}
+        files = [str(p.relative_to(company.COMPANY_DIR)) for w in weeks for p in sorted((drafts_dir() / w).glob("[0-9]*.md"))]
+    out = []
+    for rel in files:
+        try:
+            path = company.COMPANY_DIR / rel
+            if not path.is_file() or "status: 承認待ち" not in path.read_text(encoding="utf-8")[:600]:
+                continue
+            post = _post(path)
+            if (post["scheduled"] or "")[:10] < REEL_GUARD_FROM:
+                continue
+            why = reel_video_problem(post)
+            if not why:
+                continue
+            meta, body = parse(path.read_text())
+            meta["status"] = "下書き"
+            body = body.rstrip() + f"\n\n## 秘書の点検({datetime.date.today():%m/%d})\n- 承認待ちから下書きに戻しました: {why}。映像部が直してから、品質管理部が点検し直す\n"
+            path.write_text(dump(meta, body))
+            out.append({"path": rel, "week": path.parent.name, "file": path.name, "title": post["title"][:40], "why": why})
+        except Exception as e:
+            print("リールの動画の点検に失敗:", rel, e)
+    if out:
+        try:
+            pend = json.loads(REEL_GUARD_FILE.read_text(encoding="utf-8")) if REEL_GUARD_FILE.exists() else []
+        except Exception:
+            pend = []
+        pend += [o for o in out if o["path"] not in {p["path"] for p in pend}]
+        REEL_GUARD_FILE.parent.mkdir(exist_ok=True)
+        REEL_GUARD_FILE.write_text(json.dumps(pend, ensure_ascii=False, indent=1), encoding="utf-8")
+    return out
+
+
+async def request_reel_fixes() -> int:
+    """下書きに戻したリールを、映像部のタスクにする(その投稿の工程の親の子に)。頼めた数を返す。Notion に届かなければ次の回にやり直す"""
+    if not REEL_GUARD_FILE.exists():
+        return 0
+    try:
+        pend = json.loads(REEL_GUARD_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return 0
+    if not pend:
+        return 0
+    tasks = await company.list_tasks()
+    left, n = [], 0
+    for p in pend:
+        title = f"{p['week']} {p['file']} のリール動画を直す(Instagram 用の版)"
+        try:
+            if any(t.get("title") == title and t.get("status") not in ("完了", "承認済み") for t in tasks):
+                continue  # もう頼んである
+            parent = next((t["key"] for t in tasks if "投稿づくり(" in (t.get("title") or "") and p["path"] in (t.get("note") or "")
+                           and t.get("status") not in ("完了", "承認済み")), "")
+            if not parent:  # 工程の親が見つからないときは、直しの親を作る(映像→品質管理の順に1つずつ頼むため)
+                parent = (await company.create_task(f"{p['week']} {p['file']} のリールを承認待ちに戻す", "秘書", datetime.date.today().isoformat(),
+                                                    status="進行中", note=f"{p['path']} を下書きに戻した: {p['why']}",
+                                                    next_action="秘書: 映像部→品質管理部の順に頼む"))["key"]
+            await company.create_task(
+                title, "映像", datetime.date.today().isoformat(), parent=parent,
+                note=(f"{p['path']}({p['title']})を承認待ちから下書きに戻しました: {p['why']}。"
+                      "playbooks/edits_reel.md の手順で Instagram 用(<名前>_igmusic.mp4)と TikTok・YouTube 用(<名前>.mp4)を書き出し、"
+                      "content/output/<週>/ に写して投稿ファイルの assets に2つとも書く。状態は下書きのまま(次に品質管理部が点検し直す)"),
+                next_action="映像: Instagram 用の版を書き出して assets に書く")
+            await company.create_task(  # 映像部の直しが終わったら、秘書が品質管理部に頼む(同じ親の次の子)
+                f"{p['week']} {p['file']} のリールを点検し直す(動画を直したあと)", "品質管理", datetime.date.today().isoformat(), parent=parent,
+                note=f"{p['path']}({p['title']})。映像部が Instagram 用の動画を直したあとに点検する。動画が assets にあり開けること・ほかの点検。合格なら承認待ちに",
+                next_action="品質管理: 映像部の直しが終わったら秘書が頼む")
+            n += 1
+        except Exception as e:
+            print("リールの直しを頼めませんでした:", p["path"], e)
+            left.append(p)
+    REEL_GUARD_FILE.write_text(json.dumps(left, ensure_ascii=False, indent=1), encoding="utf-8")
+    return n
+

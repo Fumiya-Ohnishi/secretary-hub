@@ -77,6 +77,10 @@ async def _unstick_once():
     try:
         import unstick
         await unstick.run_once()
+        r = await unstick.run_once_acceptance()  # 工程に関係のない完了条件で止まった作業の再開(2026-12-08 夜)
+        if r.get("reopened"):
+            import scheduler
+            await scheduler.advance()
     except Exception as e:
         print("止まった作業の片づけに失敗:", e)
 
@@ -130,6 +134,18 @@ async def task_tidy_loop():
                 print("  タスクの状態を整えました:", "・".join(parts))  # 社長に知らせない(2026-11-15 社長「無駄に喋らないで」。知らせるのは判断が要る・期限切れ・止まった・仕上がったときだけ)
         except Exception as e:
             print("タスクの整理でエラー:", e)
+        try:  # 社長の番の期限から逆算して、前の部署の工程の期限を前日までにそろえる(2026-12-08 社長 C)
+            r = await scheduler.align_dues()
+            if r["moved"]:
+                print("  社長の番に間に合うよう期限を前倒ししました:", "・".join(x or "" for x in r["moved"]))
+        except Exception as e:
+            print("期限の前倒しでエラー:", e)
+        try:  # 整理で未着手に戻した工程(再起動で中断した作業など)を、朝の定時チェックを待たずに部署へ頼み直す(2026-12-08)
+            started = await scheduler.advance()
+            if started:
+                print("  止まっていた工程を部署に頼み直しました:", "・".join(st.get("task") or "" for st in started))
+        except Exception as e:
+            print("工程の依頼でエラー:", e)
         await asyncio.sleep(1800)
 
 
@@ -277,6 +293,11 @@ async def media_loop():
                 r = await asyncio.to_thread(content.cleanup_media)
                 if r["count"]:
                     print(f"  いらない画像・動画 {r['count']} 件({r['mb']}MB)を片づけました(ドライブのゴミ箱で30日は戻せます)")
+            back = await asyncio.to_thread(content.guard_reels)  # Instagram 用の動画が無いリールは承認待ちから下書きに戻す(2026-12-08 社長)
+            if back:
+                print(f"  リールの動画が無い・見つからない投稿 {len(back)}本を下書きに戻しました:", "・".join(b["file"] for b in back))
+            if await content.request_reel_fixes():
+                print("  映像部にリールの直しを頼みました")
             await asyncio.to_thread(content.organize_posts)  # 投稿ごとのフォルダ(媒体別)に、使う画像・動画とキャプションを写す
             gone = await asyncio.to_thread(content.prune_local_media)  # 写し終わった古いものを Mac から消す
             if gone:
@@ -621,6 +642,54 @@ def ig_carousel_diag():
     """カルーセルの数字が全部0のときの聞き直しの記録(2026-12-07。取り込みの不具合の原因を確かめる)"""
     import instagram_api
     return {"items": instagram_api.carousel_diag()}
+
+
+class AnalysisExportIn(BaseModel):
+    account: str = "main"
+    start: str
+    end: str
+
+
+@app.post("/api/analysis/export")
+async def analysis_export(body: AnalysisExportIn):
+    """分析のエクスポート(2026-12-08 社長): 期間の数字を集め、データ分析部に分析を頼む。終わったら Excel を作る"""
+    import analysis_export
+    try:
+        return await analysis_export.start(body.account, body.start, body.end)
+    except ValueError as e:
+        return err(e, 400)
+
+
+@app.get("/api/analysis/export/{eid}")
+def analysis_export_status(eid: str):
+    import analysis_export
+    try:
+        return analysis_export.status(eid)
+    except (ValueError, KeyError) as e:
+        return err(e, 404)
+
+
+@app.get("/api/analysis/export/{eid}/xlsx")
+def analysis_export_xlsx(eid: str):
+    import analysis_export
+    from urllib.parse import quote
+    try:
+        path = analysis_export.build_xlsx(eid)
+    except (ValueError, KeyError) as e:
+        return err(e, 404)
+    except ImportError:
+        return err(Exception("Excel の部品(openpyxl)がありません。秘書ハブを起動し直すと入ります"), 500)
+    return FileResponse(path, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(path.name)}"})
+
+
+@app.get("/api/analysis/export/{eid}/muse")
+def analysis_export_muse(eid: str):
+    import analysis_export
+    try:
+        return {"text": analysis_export.muse_text(eid)}
+    except (ValueError, KeyError) as e:
+        return err(e, 404)
 
 
 @app.get("/api/goals")

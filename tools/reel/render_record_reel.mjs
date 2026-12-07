@@ -15,6 +15,8 @@
 //   node tools/reel/render_record_reel.mjs <台本.json> <出力フォルダ> --cuts
 //   → テロップを消した絵(場面の #tele・.tele・[data-telop] を隠す)で、台本の1行=1カットの mp4(声つき)を cut_01.mp4… に、
 //     声だけの voice.wav、カットごとのテロップ・強調の語(**…**)・秒を cuts.json に書き出す。テロップは Edits で入れる
+//   --cuts は高画質(2026-12-08 社長「カットも高画質で」「4K にして」): 2160×3840(4K)で描き、カットはコマ画像から直接
+//     1回だけ圧縮する(書き出した mp4 を切り直さない=画質を2回落とさない)。倍率は REEL_SCALE で変えられる(例: 4/3=1.3333 で 1440×2560)
 import { chromium } from "playwright-core";
 import { makeWork } from "./tmpwork.mjs";
 import { readFileSync, writeFileSync, mkdirSync, existsSync, mkdtempSync } from "fs";
@@ -30,6 +32,11 @@ const MOOD_TONE = { normal: "", pleased: "joy", thinking: "soft", pouty: "seriou
 const FPS = Number(process.env.REEL_FPS || 30);
 const INTRO = 0.1, GAP = 0.3, OUTRO = 1.2; // 2026-11-11: 冒頭の無音 0.4→0.1秒(3秒以内の離脱が50%以上だったため。0秒目から声)
 const CUTS = process.argv.includes("--cuts");
+// 描く倍率。場面の HTML は 1080×1920 のまま、deviceScaleFactor で細かく描く(文字・線がくっきりする)
+const SCALE = Number(process.env.REEL_SCALE || (CUTS ? 2 : 1));
+const OUT_W = Math.round(1080 * SCALE / 2) * 2, OUT_H = Math.round(1920 * SCALE / 2) * 2;
+const HQ = CUTS || SCALE > 1;
+const ENC = HQ ? ["-preset", "slow", "-crf", "14", "-tune", "animation"] : ["-preset", "medium", "-crf", "19"];
 const [specPath, outArg] = process.argv.slice(2).filter((a) => a !== "--cuts");
 if (!specPath || !outArg) { console.error("使い方: node tools/reel/render_record_reel.mjs <台本.json> <出力.mp4>(Edits 用は <出力フォルダ> --cuts)"); process.exit(1); }
 const outPath = CUTS ? join(resolve(outArg), "_full_notelop.mp4") : outArg;
@@ -94,7 +101,7 @@ const browser = await chromium.launch({ ...(executablePath ? { executablePath } 
   args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--allow-file-access-from-files"] });
 
 // ---- 2. 場面を1コマずつ ----
-const scene = await browser.newPage({ viewport: { width: 1080, height: 1920 }, deviceScaleFactor: 1 });
+const scene = await browser.newPage({ viewport: { width: 1080, height: 1920 }, deviceScaleFactor: SCALE });
 scene.on("pageerror", (e) => console.error("場面のエラー:", e.message));
 await scene.goto(sceneUrl);
 await scene.evaluate(() => document.fonts.ready);
@@ -102,7 +109,7 @@ await scene.evaluate(([s, t]) => window.sceneSetup(s, t), [spec, tl]);
 if (CUTS) await scene.addStyleTag({ content: "#tele, .tele, [data-telop] { visibility: hidden !important; }" }); // テロップは Edits で入れる
 for (let f = 0; f < frames; f++) {
   await scene.evaluate((x) => window.sceneFrame(x), f / FPS);
-  await scene.screenshot({ path: join(work, "scene", `${String(f).padStart(5, "0")}.jpg`), type: "jpeg", quality: 90 });
+  await scene.screenshot({ path: join(work, "scene", `${String(f).padStart(5, "0")}.jpg`), type: "jpeg", quality: HQ ? 100 : 90 });
   if (f % 60 === 0) process.stdout.write(`  場面 ${f}/${frames}\r`);
 }
 
@@ -114,7 +121,7 @@ const armClip = !!av && !av.clip && spec.lines.some((l) => ARM_GESTURES.has(l.ge
 const avW = av ? (armClip ? Math.round(av.w * 1080 / 700) : av.w) : 0;
 const avX = av ? (armClip ? Math.round(av.x - av.w * 190 / 700) : av.x) : 0;
 if (av) {
-  const page = await browser.newPage({ viewport: { width: 1080, height: 1920 }, deviceScaleFactor: 1 });
+  const page = await browser.newPage({ viewport: { width: 1080, height: 1920 }, deviceScaleFactor: SCALE });
   page.on("pageerror", (e) => console.error("秘書のエラー:", e.message));
   await page.goto(`${HUB}/reel.html`);
   const ok = await page.evaluate(() => window.reelReady());
@@ -137,15 +144,22 @@ wav.writeUInt32LE(rate * 2, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16,
 for (let i = 0; i < total; i++) wav.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(pcm[i] * 32767))), 44 + i * 2);
 writeFileSync(join(work, "voice.wav"), wav);
 mkdirSync(dirname(resolve(outPath)), { recursive: true });
-const args = ["-y", "-loglevel", "error", "-framerate", String(FPS), "-i", join(work, "scene", "%05d.jpg")];
-if (av) args.push("-framerate", String(FPS), "-i", join(work, "avatar", "%05d.png"));
-args.push("-i", join(work, "voice.wav"));
-const audioIdx = av ? 2 : 1;
-if (av) args.push("-filter_complex", `[1:v]scale=${avW}:-1[a];[0:v][a]overlay=${avX}:${av.y}[v]`, "-map", "[v]", "-map", `${audioIdx}:a`);
-args.push("-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "medium", "-crf", "19", "-r", String(FPS), "-c:a", "aac", "-b:a", "160k", "-shortest", resolve(outPath));
-if (spawnSync(ffmpeg, args, { stdio: "inherit" }).status !== 0) throw new Error("ffmpeg で動画にできませんでした");
+// 場面・秘書のコマと声を重ねて圧縮する。start〜start+count のコマだけ(カット用)にもできる。座標は 1080 基準 × 倍率
+const encode = (out, start = 0, count = frames) => {
+  const a = ["-y", "-loglevel", "error", "-framerate", String(FPS), "-start_number", String(start), "-i", join(work, "scene", "%05d.jpg")];
+  if (av) a.push("-framerate", String(FPS), "-start_number", String(start), "-i", join(work, "avatar", "%05d.png"));
+  a.push("-ss", (start / FPS).toFixed(4), "-t", (count / FPS).toFixed(4), "-i", join(work, "voice.wav"));
+  const audioIdx = av ? 2 : 1;
+  const base = `[0:v]scale=${OUT_W}:${OUT_H}:flags=lanczos,setsar=1[b]`;
+  if (av) a.push("-filter_complex", `${base};[1:v]scale=${Math.round(avW * SCALE)}:-1:flags=lanczos[a];[b][a]overlay=${Math.round(avX * SCALE)}:${Math.round(av.y * SCALE)}[v]`);
+  else a.push("-filter_complex", base.replace("[b]", "[v]"));
+  a.push("-map", "[v]", "-map", `${audioIdx}:a`, "-frames:v", String(count));
+  a.push("-c:v", "libx264", "-pix_fmt", "yuv420p", ...ENC, "-r", String(FPS), "-c:a", "aac", "-b:a", HQ ? "256k" : "160k", "-movflags", "+faststart", out);
+  return spawnSync(ffmpeg, a, { stdio: "inherit" }).status === 0;
+};
+if (!encode(resolve(outPath))) throw new Error("ffmpeg で動画にできませんでした");
 spawnSync(ffmpeg, ["-y", "-loglevel", "error", "-i", resolve(outPath), "-ss", "0.6", "-frames:v", "1", resolve(outPath).replace(/\.mp4$/, "_cover.jpg")]);
-console.log(`\n完成: ${resolve(outPath)}(${duration.toFixed(1)}秒・声${voices ? "あり" : "なし"})`);
+console.log(`\n完成: ${resolve(outPath)}(${OUT_W}×${OUT_H}・${duration.toFixed(1)}秒・声${voices ? "あり" : "なし"})`);
 
 // ---- 5. Edits 用: 1行=1カットに切り分ける ----
 if (CUTS) {
@@ -155,10 +169,9 @@ if (CUTS) {
   const cuts = [];
   for (let i = 0; i < lines.length; i++) {
     const file = `cut_${String(i + 1).padStart(2, "0")}.mp4`;
-    const a = bounds[i], b = bounds[i + 1];
-    const r = spawnSync(ffmpeg, ["-y", "-loglevel", "error", "-ss", a.toFixed(3), "-to", b.toFixed(3), "-i", resolve(outPath),
-      "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-r", String(FPS), "-c:a", "aac", "-b:a", "160k", join(dir, file)], { stdio: "inherit" });
-    if (r.status !== 0) throw new Error(`${file} を切り出せませんでした`);
+    const f0 = Math.round(bounds[i] * FPS), f1 = i === lines.length - 1 ? frames : Math.round(bounds[i + 1] * FPS); // コマの境目にそろえる
+    const a = f0 / FPS, b = f1 / FPS;
+    if (!encode(join(dir, file), f0, f1 - f0)) throw new Error(`${file} を切り出せませんでした`);
     const L = spec.lines[i], cap = L.caption ?? L.text;
     cuts.push({ file, id: L.id ?? String(i + 1), start: +a.toFixed(3), end: +b.toFixed(3), sec: +(b - a).toFixed(3),
       voice_from: +(lines[i].start - a).toFixed(3), voice_to: +(lines[i].end - a).toFixed(3),
@@ -166,7 +179,7 @@ if (CUTS) {
       img: L.img ?? null, tone: L.tone ?? null });
   }
   writeFileSync(join(dir, "voice.wav"), wav);
-  writeFileSync(join(dir, "cuts.json"), JSON.stringify({ title: spec.title ?? "", credit: spec.credit ?? "", fps: FPS, duration: +duration.toFixed(3),
+  writeFileSync(join(dir, "cuts.json"), JSON.stringify({ title: spec.title ?? "", credit: spec.credit ?? "", fps: FPS, width: OUT_W, height: OUT_H, duration: +duration.toFixed(3),
     note: "テロップ・強調・切り替え・効果音・BGM は Edits で入れる(ai-company/playbooks/edits_reel.md)。voice_from/voice_to はカットの頭からの声の秒", cuts }, null, 1));
   console.log(`Edits 用: ${cuts.length}カット → ${dir}`);
 }

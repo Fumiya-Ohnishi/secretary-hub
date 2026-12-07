@@ -110,7 +110,7 @@ def _content_ids(platform: str, account: str) -> Dict[str, List[str]]:
 
 def _write(platform: str, account: str, items: List[dict], today: str):
     path = auto_csv(platform, account)
-    cols = BASE_COLS + METRIC_COLS[platform]
+    cols = BASE_COLS + METRIC_COLS[platform] + ["maker"]  # maker: 当社 / Muse など / 不明 / 始める前(maker.py。2026-12-08 社長)
     rows = []
     if path.exists():
         with path.open(newline="") as f:
@@ -122,6 +122,11 @@ def _write(platform: str, account: str, items: List[dict], today: str):
         cands = by_day.get(it.get("posted_at", ""), [])
         rows.append({"date": today, "content_id": cands[0] if len(cands) == 1 else "", **{c: it.get(c, "") for c in cols if c not in ("date", "content_id")},
                      "caption": " ".join(str(it.get("caption") or "").split())[:120]})
+    try:
+        import maker
+        maker.label_rows(rows, {i["media_id"]: str(i.get("caption") or "") for i in items}, platform)
+    except Exception as e:
+        print("投稿の作り手を見分けられませんでした:", e)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=cols, extrasaction="ignore")

@@ -210,12 +210,14 @@ button.kpi:hover { border-color: var(--line2); }
 .seg { display: flex; gap: 4px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
 .seg button { background: none; border: 1px solid var(--line); color: var(--sub); border-radius: 99px; padding: 4px 12px; font-size: 12px; }
 .seg button.on { background: var(--panel3); color: var(--text); border-color: var(--line2); }
+.seg .month-sel { background: var(--panel2, transparent); border: 1px solid var(--line2); color: var(--text); border-radius: 99px; padding: 4px 10px; font-size: 12px; margin-right: 6px; }
 .seg .src { margin-left: auto; }
 .task-list { display: flex; flex-direction: column; gap: 6px; }
 .task { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
 .task.open { border-color: var(--line2); }
 .task-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; cursor: pointer; }
 .task-row .who { font-size: 11px; color: var(--sub); white-space: nowrap; }
+.task-row .who.mine { color: #fff; background: #c2410c; border-radius: 99px; padding: 2px 8px; font-weight: 600; }
 .status-sel { border: none !important; border-radius: 99px !important; padding: 3px 8px !important; font-size: 11px; cursor: pointer; }
 .task-detail { padding: 0 12px 12px 12px; font-size: 13px; color: var(--sub); }
 .task-detail p { margin-bottom: 8px; white-space: pre-wrap; }
@@ -316,6 +318,7 @@ button.kpi:hover { border-color: var(--line2); }
   .doc-head .back { display: inline-flex; }
   .doc-body { padding: 14px 16px 30px; }
   .task-row .who { display: none; }
+  .task-row .who.mine { display: inline; }
   .hf { display: none; }
 }
 
@@ -1282,3 +1285,15 @@ select.status-sel { color-scheme: dark; }
 .g-acc { display: flex; gap: 6px; flex-wrap: wrap; }
 .g-acc-b { padding: 6px 14px; border-radius: 999px; border: 1px solid var(--line, #33395a); background: transparent; color: inherit; cursor: pointer; font-size: 13px; }
 .g-acc-b.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.my-later-h { margin: 8px 0 4px; }
+
+/* 投稿の作り手(当社 / Muse など / 不明 / 始める前。2026-12-08 社長) */
+.maker-tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 8px; font-size: 11px; line-height: 18px; white-space: nowrap; background: #eef0f3; color: #555; }
+.maker-tag.ours { background: #e6f4ea; color: #1e6b34; }
+.maker-tag.muse { background: #f3e8fd; color: #6b2fa3; }
+
+/* 分析のエクスポート(目標タブ。2026-12-08) */
+.g-export .g-ex-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 8px; }
+.g-export .g-ex-row label { display: flex; gap: 6px; align-items: center; font-size: 13px; }
+.g-export input[type="date"] { padding: 4px 6px; border: 1px solid #d0d4da; border-radius: 6px; font: inherit; }
+.g-export .g-ex-st { margin-top: 8px; }

@@ -272,10 +272,27 @@ function Tasks({ summary, filter, setFilter, onApprove, onChanged, onOpenDoc, fo
   const [form, setForm] = useState({ title: "", assignee: "秘書", due: "" });
   const [open, setOpen] = useState(focusKey);
   const [saving, setSaving] = useState(false);
-  useEffect(() => setOpen(focusKey), [focusKey]);
-
-  const list = summary.tasks.filter((t) =>
-    filter === "すべて" ? true : filter === "未完了" ? !["完了", "承認済み"].includes(t.status) : t.status === filter);
+  // 月で切り替える(期限の月。2026-12-08 社長「何月のタスクか分かりにくい・来月分も出ている」)。既定は「今月まで」(期限切れも入れる)
+  const thisMonth = new Date().toISOString().slice(0, 7);
+  const [month, setMonth] = useState("upto");
+  const monthOf = (t) => (t.due || "").slice(0, 7);
+  const inMonth = (t) => month === "all" ? true : month === "none" ? !t.due
+    : month === "upto" ? (!t.due || monthOf(t) <= thisMonth) : monthOf(t) === month;
+  const months = [...new Set(summary.tasks.map(monthOf).filter(Boolean))].sort();
+  const monthLabel = (m) => `${m.slice(0, 4)}年${Number(m.slice(5, 7))}月${m === thisMonth ? "(今月)" : ""}`;
+  useEffect(() => {
+    setOpen(focusKey);
+    const t = focusKey && summary.tasks.find((x) => x.key === focusKey);
+    if (t && !inMonth(t)) setMonth("all");
+  }, [focusKey]);
+  // 社長の仕事か部署の仕事か(2026-12-08 社長「私向けか部署がするのか分かるように」)
+  const [who, setWho] = useState("all");
+  const isMine = (t) => t.assignee === "社長";
+  const pool = summary.tasks.filter(inMonth).filter((t) => who === "all" ? true : who === "mine" ? isMine(t) : !isMine(t));
+  const byDue = (a, b) => (a.due || "9999").localeCompare(b.due || "9999");
+  const list = pool.filter((t) =>
+    filter === "すべて" ? true : filter === "未完了" ? !["完了", "承認済み"].includes(t.status) : t.status === filter)
+    .sort(filter === "未完了" || filter === "未着手" ? byDue : () => 0);
 
   const add = async (e) => {
     e.preventDefault();
@@ -301,8 +318,19 @@ function Tasks({ summary, filter, setFilter, onApprove, onChanged, onOpenDoc, fo
         <button className="btn primary" disabled={saving || !form.title.trim()}>起票</button>
       </form>
       <div className="seg">
+        <select className="month-sel" value={month} onChange={(e) => setMonth(e.target.value)} title="期限の月で絞る">
+          <option value="upto">今月まで(期限切れ・期限なしも)</option>
+          {months.map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}
+          <option value="none">期限なし</option>
+          <option value="all">すべての月</option>
+        </select>
+        <select className="month-sel" value={who} onChange={(e) => setWho(e.target.value)} title="誰がするタスクか">
+          <option value="all">社長・部署の両方</option>
+          <option value="mine">社長がするもの</option>
+          <option value="dept">部署がするもの</option>
+        </select>
         {FILTERS.map((f) => {
-          const n = f === "すべて" ? summary.tasks.length : f === "未完了" ? summary.tasks.filter((t) => !["完了", "承認済み"].includes(t.status)).length : summary.tasks.filter((t) => t.status === f).length;
+          const n = f === "すべて" ? pool.length : f === "未完了" ? pool.filter((t) => !["完了", "承認済み"].includes(t.status)).length : pool.filter((t) => t.status === f).length;
           return <button key={f} className={filter === f ? "on" : ""} onClick={() => setFilter(f)}>{f}<span className="fcount">{n}</span></button>;
         })}
         <span className="muted small src">{summary.task_source === "notion" ? "Notion と同期" : "控えファイル(Notion 未接続)"}</span>
@@ -316,7 +344,7 @@ function Tasks({ summary, filter, setFilter, onApprove, onChanged, onOpenDoc, fo
             <div className="task-row" onClick={() => setOpen(open === t.key ? null : t.key)}>
               <span className="tid">{t.id}</span>
               <span className="ttl">{t.title}</span>
-              <span className="who">{t.assignee}</span>
+              {isMine(t) ? <span className="who mine">社長の番</span> : <span className="who">{t.assignee}部</span>}
               <DueButton task={t} onChanged={onChanged} notify={notify} />
               <StatusSelect task={t} onApprove={onApprove} onChanged={onChanged} notify={notify} />
             </div>
