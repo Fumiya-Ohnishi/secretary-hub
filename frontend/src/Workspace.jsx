@@ -7,6 +7,7 @@ import { Calendar, OrgChart, Activity } from "./Extras.jsx";
 import { LineChart, PLATFORM_COLORS } from "./Charts.jsx";
 import Today from "./Today.jsx";
 import Library from "./Library.jsx";
+import Goals from "./Goals.jsx";
 import { stripTone } from "./speech.js";
 
 export const STATUSES = ["未着手", "進行中", "確認待ち", "承認待ち", "承認済み", "完了", "差し戻し"];
@@ -600,7 +601,7 @@ function Chat({ log, logRef }) {
 }
 
 export const TABS = [
-  ["home", "今日"], ["content", "アカウント"], ["calendar", "予定"], ["tasks", "タスク"], ["docs", "資料"], ["library", "資料室"], ["jobs", "部署の作業"],
+  ["home", "今日"], ["goals", "目標"], ["content", "アカウント"], ["calendar", "予定"], ["tasks", "タスク"], ["docs", "資料"], ["library", "資料室"], ["jobs", "部署の作業"],
   ["org", "組織図"], ["chat", "会話"],
 ];
 
@@ -649,6 +650,7 @@ export default function Workspace(props) {
                                               onChanged={refresh} onOpenDoc={(id) => { setDocId(id); setTab("docs"); }}
                                               focusKey={focusTask} notify={notify} />}
         {tab === "docs" && <Docs docId={docId} setDocId={setDocId} notify={notify} />}
+        {tab === "goals" && <Goals notify={notify} />}
         {tab === "library" && <Library notify={notify} />}
         {tab === "jobs" && <Jobs jobs={jobs} claudeCli={health?.claude_cli} onChanged={refresh} notify={notify} />}
         {tab === "chat" && <Chat log={log} logRef={logRef} />}
