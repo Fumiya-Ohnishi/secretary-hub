@@ -42,18 +42,18 @@ let app, model, mouth = 0, level = 0, mood = null, spec = null, tl = null;
 let pose = {}, gestureT = 0, gestureLen = 1, frameT = 0, paramIds = new Set();
 
 // 身振り(2026-12-07 社長「解説で入れたときは身振り手振りで説明させて」)。台本の lines[].gesture で選ぶ。
-// 今のモデルで動くのは頭・体・目線。腕(ParamArmLA/RA・ParamHandL/R)はモデルに足したら自動で動く(無ければ飛ばす)。
-//   値は「出だしで寄せて、行の終わりで戻す」。数字は目標値
+// 頭・体・目線は今のモデルで動く。腕は「上げた腕の絵」を出し入れする(ParamArmRA・ParamArmLA=上げる、ParamHandR 0=手のひら/1=人さし指)。
+// 腕のパラメータがモデルに無いうちは飛ばす(live2d_work/ARMS_SPEC.md)。値は「出だしで寄せて、行の終わりで戻す」目標値
 const GESTURES = {
   nod:   { ParamAngleY: -12, ParamBodyAngleY: -3 },                      // うなずく(言い切り・まとめ)
   tilt:  { ParamAngleZ: 10, ParamEyeBallX: 0.3, ParamEyeBallY: 0.4 },     // 首をかしげる(問いかけ)
   lean:  { ParamBodyAngleX: 8, ParamAngleX: 12, ParamEyeBallX: 0.6 },     // 体ごと寄る(見せたい物の方へ)
-  point: { ParamAngleX: 15, ParamBodyAngleX: 6, ParamEyeBallX: 0.7, ParamArmRA: 1, ParamHandR: 1 },   // 指さす(右の物)
-  point_left: { ParamAngleX: -15, ParamBodyAngleX: -6, ParamEyeBallX: -0.7, ParamArmLA: 1, ParamHandL: 1 },
-  count: { ParamAngleY: 4, ParamArmRA: 0.7, ParamHandR: 0.5 },            // 指で数える(1つ目・2つ目)
-  open:  { ParamAngleY: 6, ParamArmLA: 0.5, ParamArmRA: 0.5, ParamHandL: 0, ParamHandR: 0 },   // 手を広げる(つまり・まとめ)
-  think: { ParamAngleX: -8, ParamAngleY: 8, ParamEyeBallX: -0.5, ParamEyeBallY: 0.6, ParamArmRA: 0.4, ParamHandR: 0.3 }, // 考える(悩みの代弁)
-  wave:  { ParamAngleZ: -6, ParamArmRA: 1, ParamHandR: 0 },               // 手を振る(冒頭・締め)
+  point: { ParamAngleX: 8, ParamAngleY: 4, ParamArmRA: 1, ParamHandR: 1 },        // 人さし指を立てる(ここが大事・指さし)
+  point_left: { ParamAngleX: -8, ParamAngleY: 4, ParamArmRA: 1, ParamHandR: 1 },
+  count: { ParamAngleY: 4, ParamArmRA: 1, ParamHandR: 1 },                // 指で数える(1つ目)
+  open:  { ParamAngleY: 6, ParamArmRA: 1, ParamArmLA: 1, ParamHandR: 0 }, // 両手を広げる(つまり・まとめ)
+  think: { ParamAngleX: -8, ParamAngleY: 8, ParamEyeBallX: -0.5, ParamEyeBallY: 0.6, ParamArmRA: 1, ParamHandR: 1 }, // 考える
+  wave:  { ParamAngleZ: -6, ParamArmRA: 1, ParamHandR: 0 },               // 片手を開いて振る(冒頭・締め。体ごと揺らす)
 };
 const easeInOut = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2);
 function gestureWeight() {
@@ -110,10 +110,13 @@ async function init() {
     const w = gestureWeight();
     for (const [id, v] of Object.entries(pose)) {
       if (!paramIds.has(id)) continue;
-      const wave = id === "ParamArmRA" && pose === GESTURES.wave ? Math.sin(frameT * 9) * 0.25 : 0;
-      core.addParameterValueById(id, (v + wave * v) * w);
+      // 腕と手は絵の出し入れなので足し算でなく値をそのまま入れる(手の形は切り替えの途中で混ざらないように即座に)
+      if (id.startsWith("ParamArm")) core.setParameterValueById(id, v * w);
+      else if (id.startsWith("ParamHand")) core.setParameterValueById(id, v);
+      else core.addParameterValueById(id, v * w);
     }
-    if (paramIds.has("ParamBodyAngleZ")) core.addParameterValueById("ParamBodyAngleZ", Math.sin(frameT * 2.2) * 1.5 * Math.min(1, level * 8));
+    const sway = pose === GESTURES.wave ? 4 * w : 1.5 * Math.min(1, level * 8);  // 手を振るときは体ごと左右に
+    if (paramIds.has("ParamBodyAngleZ")) core.addParameterValueById("ParamBodyAngleZ", Math.sin(frameT * (pose === GESTURES.wave ? 7 : 2.2)) * sway);
     if (paramIds.has("ParamAngleY")) core.addParameterValueById("ParamAngleY", mouth * 2.5);
   });
   paramIds = new Set(core.getModel().parameters.ids);
