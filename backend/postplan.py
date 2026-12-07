@@ -85,6 +85,16 @@ async def make(week: str, account: str = "main", since: Optional[str] = None, pa
     dues = _dues(first, today, len(steps_def))
     plan = "P" + datetime.datetime.now().strftime("%m%d%H%M%S")
     root_key = parent
+    if not root_key:  # 起動し直しで途中で止まった起票があれば、その親を使う(子の無い親が2つできないように)
+        try:
+            for t in await company.list_tasks():
+                if t.get("title") == title and t.get("status") not in ("完了", "承認済み"):
+                    if t.get("children"):
+                        return {"created": False, "reason": f"「{title}」はもう起票してあります({t.get('id', '')})"}
+                    root_key = t["key"]
+                    break
+        except Exception:
+            pass
     if not root_key:
         root = await company.create_task(title, "秘書", dues[-1], status="進行中",
                                          note=f"逆算プラン {plan} の親。下書きの投稿を、企画→ライティング→デザイン→映像→SNS運用→品質管理の順に仕上げ、合格した投稿を承認待ちにする。"
