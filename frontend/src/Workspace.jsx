@@ -285,7 +285,10 @@ function Tasks({ summary, filter, setFilter, onApprove, onChanged, onOpenDoc, fo
     const t = focusKey && summary.tasks.find((x) => x.key === focusKey);
     if (t && !inMonth(t)) setMonth("all");
   }, [focusKey]);
-  const pool = summary.tasks.filter(inMonth);
+  // 社長の仕事か部署の仕事か(2026-12-08 社長「私向けか部署がするのか分かるように」)
+  const [who, setWho] = useState("all");
+  const isMine = (t) => t.assignee === "社長";
+  const pool = summary.tasks.filter(inMonth).filter((t) => who === "all" ? true : who === "mine" ? isMine(t) : !isMine(t));
   const byDue = (a, b) => (a.due || "9999").localeCompare(b.due || "9999");
   const list = pool.filter((t) =>
     filter === "すべて" ? true : filter === "未完了" ? !["完了", "承認済み"].includes(t.status) : t.status === filter)
@@ -321,6 +324,11 @@ function Tasks({ summary, filter, setFilter, onApprove, onChanged, onOpenDoc, fo
           <option value="none">期限なし</option>
           <option value="all">すべての月</option>
         </select>
+        <select className="month-sel" value={who} onChange={(e) => setWho(e.target.value)} title="誰がするタスクか">
+          <option value="all">社長・部署の両方</option>
+          <option value="mine">社長がするもの</option>
+          <option value="dept">部署がするもの</option>
+        </select>
         {FILTERS.map((f) => {
           const n = f === "すべて" ? pool.length : f === "未完了" ? pool.filter((t) => !["完了", "承認済み"].includes(t.status)).length : pool.filter((t) => t.status === f).length;
           return <button key={f} className={filter === f ? "on" : ""} onClick={() => setFilter(f)}>{f}<span className="fcount">{n}</span></button>;
@@ -336,7 +344,7 @@ function Tasks({ summary, filter, setFilter, onApprove, onChanged, onOpenDoc, fo
             <div className="task-row" onClick={() => setOpen(open === t.key ? null : t.key)}>
               <span className="tid">{t.id}</span>
               <span className="ttl">{t.title}</span>
-              <span className="who">{t.assignee}</span>
+              {isMine(t) ? <span className="who mine">社長の番</span> : <span className="who">{t.assignee}部</span>}
               <DueButton task={t} onChanged={onChanged} notify={notify} />
               <StatusSelect task={t} onApprove={onApprove} onChanged={onChanged} notify={notify} />
             </div>

@@ -217,6 +217,7 @@ button.kpi:hover { border-color: var(--line2); }
 .task.open { border-color: var(--line2); }
 .task-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; cursor: pointer; }
 .task-row .who { font-size: 11px; color: var(--sub); white-space: nowrap; }
+.task-row .who.mine { color: #fff; background: #c2410c; border-radius: 99px; padding: 2px 8px; font-weight: 600; }
 .status-sel { border: none !important; border-radius: 99px !important; padding: 3px 8px !important; font-size: 11px; cursor: pointer; }
 .task-detail { padding: 0 12px 12px 12px; font-size: 13px; color: var(--sub); }
 .task-detail p { margin-bottom: 8px; white-space: pre-wrap; }
@@ -317,6 +318,7 @@ button.kpi:hover { border-color: var(--line2); }
   .doc-head .back { display: inline-flex; }
   .doc-body { padding: 14px 16px 30px; }
   .task-row .who { display: none; }
+  .task-row .who.mine { display: inline; }
   .hf { display: none; }
 }
 
