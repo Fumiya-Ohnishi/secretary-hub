@@ -556,12 +556,10 @@ HF = "hyperframes@0.9.19"  # ai-company/.claude/skills/hyperframes と同じ版�
 # ただし「承認済み・差し戻しにするのは社長だけ」「ページを消さない」は指示書で守らせる(CLAUDE.md 社長との約束)
 NOTION_TOOLS = ["mcp__claude_ai_Notion", "mcp__Notion"]
 EDITS_DIR = Path.home() / "Movies" / "AI会社_edits"  # Edits に渡す素材と、Edits から書き出した動画の置き場(Edits は ~/Movies の中しか読めない)
-# Edits の道具のうち使わせないもの: 社長の作品・アカウントのフォントを消す/足す、マイクで録音する、
-# Instagram の曲(使ってよいのは Instagram の中だけ。TikTok・YouTube に同じ日に出すため。2026-12-07 社長が決めるまで止める)
+# Edits の道具のうち使わせないもの: 社長の作品・アカウントのフォントを消す/足す、マイクで録音する
+# (Instagram の曲は 2026-12-07 社長が B: Instagram に出す版だけに使ってよい。TikTok・YouTube の版には入れない。P-107)
 EDITS_BLOCKED = ["deleteProject", "deleteAccountFont", "importAccountFont",
-                 "recordVoiceover", "startVoiceoverRecording", "stopVoiceoverRecording", "cancelVoiceoverRecording",
-                 "searchMusic", "addMusicTrack", "addSongToComposition", "previewMusicTrack", "favoriteMusicTrack",
-                 "browseMusicCategories", "openMusicLibrary", "expandMusicClip", "trimMusicClip"]
+                 "recordVoiceover", "startVoiceoverRecording", "stopVoiceoverRecording", "cancelVoiceoverRecording"]
 ALLOWED_TOOLS = [
     "Bash(node tools/render/render_carousel.mjs:*)",
     f"Bash(node {WEEK_RENDER}:*)",
