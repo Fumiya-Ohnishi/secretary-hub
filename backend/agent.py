@@ -336,6 +336,14 @@ def _run_job(job_id: str):
     _record_president_asks(job)
     _save_jobs()
     key = job.get("task_key") or ""
+    if key == "routine:main_next_week" and job["status"] == "done":  # 枠ができたら、承認待ちまで仕上げる工程を起票する(2026-12-07 社長)
+        try:
+            import postplan
+            r = _run_sync(postplan.make(content.current_week(1), "main"), timeout=300) or {}
+            job["output"] = (job.get("output") or "") + f"\n\n— 投稿づくりの工程: {r.get('title') or r.get('reason')}"
+            _save_jobs()
+        except Exception as e:
+            print("投稿づくりの工程を起票できませんでした:", e)
     if key and not key.startswith(("meeting:", "routine:")):
         try:
             async def finish():
@@ -1009,9 +1017,16 @@ TOOLS = [
            "url": {"type": "string", "description": "https:// から始まるプロフィールURL"},
            "opened": {"type": "string", "description": "開設日 YYYY-MM-DD。省略時は今日"},
            "account": {"type": "string", "description": "アカウントの id。main=本アカウント(定時AI・セナ・既定)/ sub=別アカウント1(note fond_egret1686)/ 増えたものは sub2・sub3…(一覧は data/account_sets.json)"}}, ["platform", "url"]),
+    _tool("make_post_plan", "下書き(枠)の投稿を承認待ちまで仕上げる工程を起票する(企画→ライティング→デザイン→映像→SNS運用→品質管理。"
+          "最後に品質管理部が点検し、合格した投稿を承認待ちにする)。社長が「投稿を作って」「下書きを仕上げて」と言ったらこれを使う(delegate_work で1部署に頼まない)。"
+          "前の工程が終わると秘書が次の部署に自動で頼む。",
+          {"week": {"type": "string", "description": "週 YYYY-WW。省略時は来週"},
+           "account": {"type": "string", "description": "アカウントの id。main=本アカウント(セナ・既定)/ sub=段取りおばけ"},
+           "since": {"type": "string", "description": "この日以降に予定の下書きだけ仕上げる YYYY-MM-DD。省略時は明日"}}, []),
     _tool("create_plan", "期限から逆算して、工程ごとのタスクを日付つきで起票する(逆算スケジュール)。"
           "部署の工程は、前の工程が終わると秘書が自動で部署に依頼する。投稿セットの基本形(週): 週テーマと構成(企画)→原稿・台本(ライティング)"
-          "→画像・図解(デザイン/画像)とリール(映像)→媒体ごとの仕上げ(SNS運用、品質管理部のチェック込み)→社長の承認(社長)→投稿(社長)。"
+          "→画像・図解(デザイン/画像)とリール(映像)→媒体ごとの仕上げ(SNS運用)→点検して合格を承認待ちにする(品質管理。必ず最後に入れる)。"
+          "下書きの投稿を仕上げるだけなら、これではなく make_post_plan を使う。"
           "各工程の期限は最終期限から逆算して決める。",
           {"title": {"type": "string", "description": "プラン名(例: 2026-47 投稿セット)"},
            "deadline": {"type": "string", "description": "最終期限 YYYY-MM-DD"},
@@ -1286,6 +1301,17 @@ async def run_tool(name: str, args: dict, actions: List[dict]) -> str:
         note = "" if r["notion"] in (True, None) else f"(Notion への記録は失敗: {r['notion']})"
         return f"台帳に記録しました: {company.PLATFORM_JA[r['platform']]} {r['url']}(開設 {r['opened']}){note}"
 
+    if name == "make_post_plan":
+        import postplan
+        r = await postplan.make(args.get("week") or content.current_week(1), args.get("account") or "main", args.get("since") or None)
+        if not r.get("created"):
+            return r.get("reason", "起票しませんでした")
+        started = await scheduler.advance()
+        actions.append({"type": "show_panel", "panel": "tasks"})
+        actions.append({"type": "refresh"})
+        return (f"起票しました: {r['title']}(工程 {len(r['tasks'])}つ・最後に品質管理部が承認待ちにする。期限 {r['dues'][0]}〜{r['dues'][-1]})"
+                + (f"。最初の工程を{started[0]['department']}部に頼みました" if started else "。最初の工程は期限の3日前から自動で頼みます"))
+
     if name == "create_plan":
         plan = "P" + datetime.datetime.now().strftime("%m%d%H%M")
         made, steps = [], []
@@ -1402,7 +1428,8 @@ def persona() -> str:
 - アカウント登録で扱うのは URL だけ。パスワード・メールアドレス・認証コードを言われても記録せず、言わないようお願いする。
 - 資料やタスクの話題になったら、関係する画面(show_panel / open_document)も合わせて出す。
 - 時間のかかる作業(企画・リサーチ・原稿・分析)は delegate_work で部署に依頼する。自分で長文を書かない。
-- 期限のある仕事や、2つ以上の部署を通る仕事(例: インスタのフィード投稿=企画→ライティング→デザイン→品質管理→SNS運用)は、delegate_work で1部署だけに頼まず、create_plan で工程を起票する。工程は1つの親タスクの子になり、前の工程が終わると秘書が次の部署に自動で頼む(社長の確認待ちが出たら、答えが出て続きが終わるまで次へ進めない)。
+- 社長が投稿づくり(「投稿を作って」「下書きを仕上げて」「承認待ちにして」)を頼んだら make_post_plan を使う。delegate_work で1部署に頼むと下書きで止まる(2026-12-07 社長)。
+- 期限のある仕事や、2つ以上の部署を通る仕事(例: インスタのフィード投稿=企画→ライティング→デザイン→SNS運用→品質管理(最後。合格を承認待ちにする))は、delegate_work で1部署だけに頼まず、create_plan で工程を起票する。工程は1つの親タスクの子になり、前の工程が終わると秘書が次の部署に自動で頼む(社長の確認待ちが出たら、答えが出て続きが終わるまで次へ進めない)。
   遅れそうなものは、聞かれなくても「今日から動かないと間に合いません」と先回りして伝える。
 - 社長が好み・方針を口にしたら remember_preference で資料室に残す。アカウントの軸(コンセプト)や確定済みの好みと食い違う・曖昧なときは
   確認待ちにして、その場で「○○と食い違うので確認させてください」と聞く(軸をぶらさない)。確認待ちがあれば、話の区切りで1件ずつ確認する。
