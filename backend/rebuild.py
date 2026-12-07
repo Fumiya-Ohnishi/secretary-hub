@@ -26,14 +26,14 @@ def _core(acc: str) -> str:
     extra = ("Instagram には秘書の画面(秘書ハブ)で「こんなことしてます」を見せる投稿も入れる(P-123)。"
              if acc == "main" else
              "本アカウント(定時AI・セナ)に触れない・AIで運営と書く・作った体験談を書かない(playbooks/sub/note.md・P-035〜P-037)。")
-    return (f"50週の 12/9(水)〜12/13(日)の{label}(account: {acc})の投稿を、週の目標から1から作り直す(2026-12-08 社長 P-129)。"
+    return (f"50週の 12/8(火)〜12/13(日)の{label}(account: {acc})の投稿を、週の目標から1から作り直す(2026-12-08 社長 P-129)。"
             f"前の投稿は消した(投稿済みだけ残る。git の履歴にあるが写さない)。\n"
             f"守る手順: 週の目標 data/goals/{acc}/week/{WEEK}.json → 設計(knowledge/craft/marketing.md・psychology.md。ジョブ理論・気づきの5段階・"
             f"無料と有料の線引き・価値の方程式・信頼・無料→有料の8段階と、各ファイルの「点検の質問」)→ 部署ごとの試作 → 本番。"
-            f"note は平日の毎日1本以上(12/9・10・11。P-120)・有料は980円以上で中身と特典で決める(P-125)・Threads・X・Instagram は告知だけにせずギブを入れる(P-122)。{extra}"
+            f"note は平日の毎日1本以上(12/8・9・10・11。P-120)・有料は980円以上で中身と特典で決める(P-125)・Threads・X・Instagram は告知だけにせずギブを入れる(P-122)。{extra}"
             f"リールは Edits で仕上げる(P-128・playbooks/edits_reel.md・P-110・P-118・P-119)。景品表示法の線(marketing.md §14)を守る。\n"
-            f"設計書: {DESIGN_DIR}/{acc}_design.md。投稿ファイルは content/drafts/{WEEK}/ に番号 {start} から、account: {acc}、scheduled は 12/9〜12/13。"
-            f"予定日の早い投稿(12/9)から先に仕上げる。")
+            f"設計書: {DESIGN_DIR}/{acc}_design.md。投稿ファイルは content/drafts/{WEEK}/ に番号 {start} から、account: {acc}、scheduled は 12/8〜12/13。"
+            f"今日 12/8 の投稿を最優先で先に仕上げる(12/8 の枠が設計書に無ければ足す)。")
 
 
 STEPS = [  # (担当, 工程名, 指示, 期限の日)
@@ -137,3 +137,41 @@ async def run_once() -> dict:
     except Exception:
         pass
     return {"deleted": gone, "plans": made}
+
+
+WIDEN_FILE = Path(__file__).resolve().parent / "data" / "rebuild_2026-50_1208.done"
+WIDEN_NOTE = ("12/08 社長「8日からの投稿を作成してもらわないといけなかった」: 作り直しは 12/8(火)〜12/13(日)。"
+              "今日 12/8 の投稿(Threads 12:15 など)を最優先で先に仕上げる。12/8 の枠が設計書・投稿ファイルに無ければ足す")
+
+
+def _widen_text(t: str) -> str:
+    for a, b in (("12/9(水)〜12/13(日)", "12/8(火)〜12/13(日)"), ("(12/9・10・11。P-120)", "(12/8・9・10・11。P-120)"),
+                 ("scheduled は 12/9〜12/13", "scheduled は 12/8〜12/13"),
+                 ("予定日の早い投稿(12/9)から先に仕上げる。", "今日 12/8 の投稿を最優先で先に仕上げる(12/8 の枠が設計書に無ければ足す)。"),
+                 ("12/9〜12/13 の目標", "12/8〜12/13 の目標")):
+        t = t.replace(a, b)
+    return t
+
+
+async def widen_once() -> dict:
+    """一度だけ(2026-12-08 社長): 作り直しの範囲を 12/9〜 から 12/8〜 に広げる(逆算プランの指示と、Notion の親・工程の備考)"""
+    if WIDEN_FILE.exists() or datetime.date.today() > datetime.date(2026, 12, 9):
+        return {"skipped": True}
+    import scheduler
+    plans = scheduler._load(scheduler.PLANS_FILE, {})
+    keys = []
+    for pid, p in plans.items():
+        if not (p.get("title") or "").startswith("50週 12/9〜の"):
+            continue
+        for st in p.get("steps") or []:
+            st["instruction"] = _widen_text(st.get("instruction") or "")
+            keys.append(st.get("key"))
+        scheduler.save_plan(pid, p["title"], p["steps"])
+    tasks = await company.list_tasks()
+    roots = [t for t in tasks if (t.get("title") or "").startswith("50週 12/9〜の")]
+    for t in roots + [t for t in tasks if t.get("key") in keys and t.get("status") not in ("完了", "承認済み")]:
+        await company.update_task(t["key"], append_note=WIDEN_NOTE)
+    WIDEN_FILE.parent.mkdir(exist_ok=True)
+    WIDEN_FILE.write_text(f"plans_steps={len(keys)}\n")
+    print(f"50週の作り直しを 12/8 からに広げました(工程 {len(keys)})")
+    return {"steps": len(keys)}
