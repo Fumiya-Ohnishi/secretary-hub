@@ -59,6 +59,8 @@ def pending() -> List[Path]:
             sc = data.get("scene")
             if not sc:
                 continue  # 旧形式(Live2D+テロップ)は render_reel.mjs の担当
+            if data.get("editor") == "edits":
+                continue  # Edits で仕上げるリールは映像制作部がカット割りで書き出して Edits で編集する(2026-12-07 社長)
         except Exception:
             continue
         if not (spec.parent / sc).exists():  # 場面の HTML がまだ無い(映像制作部が作るまで待つ。エラーにしない)
