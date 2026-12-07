@@ -9,6 +9,10 @@ const BASE = import.meta.env.BASE_URL;
 const src = (n) => `${BASE}sena_video/${n}.mp4`;
 const LOOPS = new Set(["idle", "talk"]);       // くり返す動画(行って戻る形に作ってある)
 const GESTURES = ["point", "open"];            // 話している途中に一回だけ入れる身振り
+// どの動画があるかは sena_video/manifest.json に書く(無い動画は使わない。think・nod は Gemini で作ったら足す)
+let HAVE = new Set(["idle", "talk"]);
+const ready = fetch(`${BASE}sena_video/manifest.json`, { cache: "no-cache" }).then((r) => r.json())
+  .then((m) => { HAVE = new Set(m.clips || []); }).catch(() => {});
 
 export default function VideoSena({ mood, speaking, state }) {
   const aRef = useRef(null), bRef = useRef(null);
@@ -18,6 +22,8 @@ export default function VideoSena({ mood, speaking, state }) {
   want.current = { speaking, state };
 
   const play = (name) => {
+    if (!HAVE.has(name)) name = want.current.speaking && HAVE.has("talk") ? "talk" : "idle";
+    if (name === cur.current.name && LOOPS.has(name)) return;
     const els = [aRef.current, bRef.current];
     if (!els[0] || !els[1]) return;
     const nxt = els[1 - cur.current.el], old = els[cur.current.el];
@@ -31,13 +37,16 @@ export default function VideoSena({ mood, speaking, state }) {
   };
 
   useEffect(() => {
-    play("greet"); // 画面を開いたら会釈から
+    ready.then(() => play("greet")); // 画面を開いたら会釈から
     const tick = setInterval(() => {
       const now = performance.now();
       const { speaking: sp } = want.current;
       const c = cur.current;
       const el = [aRef.current, bRef.current][c.el];
-      if (c.oneShot && el && !el.ended && el.currentTime < el.duration - 0.35) return; // 身振りの途中は待つ
+      if (c.oneShot && el && !el.ended && (!(el.duration > 0) || el.currentTime < el.duration - 0.35)) return; // 身振りの途中は待つ
+      const st = want.current.state;
+      if (!sp && st === "thinking" && HAVE.has("think")) { if (c.name !== "think") play("think"); return; }
+      if (!sp && st === "listening" && HAVE.has("nod")) { if (c.name !== "nod") play("nod"); return; }
       if (sp) {
         if (!nextGesture.current) nextGesture.current = now + 1500 + Math.random() * 1500;
         if (now > nextGesture.current) {
