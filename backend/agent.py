@@ -860,11 +860,20 @@ def member_status() -> Dict[str, dict]:
     return status
 
 
-def start_job(department: str, instruction: str, title: str, task_key: Optional[str] = None, qa_step: bool = False) -> dict:
-    """qa_step: 進行表に品質管理部の工程が別にある(この作業の中では点検しない)"""
+def _full(dept: Optional[str]) -> Optional[str]:
+    if not dept or dept == "社長":
+        return "社長" if dept == "社長" else None
+    return DEPT_FULL.get(dept, dept if dept.endswith(("部", "室")) else f"{dept}部")
+
+
+def start_job(department: str, instruction: str, title: str, task_key: Optional[str] = None, qa_step: bool = False,
+              flow_from: Optional[str] = None, flow_to: Optional[str] = None) -> dict:
+    """qa_step: 進行表に品質管理部の工程が別にある(この作業の中では点検しない)
+    flow_from / flow_to: 同じ親タスクで前の工程・次の工程の部署(組織図の流れの線に使う。2026-12-07 社長)"""
     job_id = datetime.datetime.now().strftime("%m%d%H%M%S%f")
     jobs[job_id] = {"id": job_id, "title": title, "department": department, "qa_step": qa_step,
                     "department_full": DEPT_FULL.get(department, f"{department}部"), "instruction": instruction,
+                    "flow_from": _full(flow_from), "flow_to": _full(flow_to),
                     "status": "running", "output": "", "task_key": task_key, "activity": [], "log": [],
                     "started": datetime.datetime.now().isoformat(timespec="seconds"), "finished": None}
     _save_jobs()
