@@ -1104,6 +1104,7 @@ class TtsIn(BaseModel):
     text: str
     speaker: Optional[int] = None
     tone: Optional[str] = None
+    speed: Optional[float] = None  # 話す速さ(リール。キーは変えない P-119)
 
 
 # 声の感情: 速さ・高さ・抑揚・音量(VOICEVOX の audio_query の値)
