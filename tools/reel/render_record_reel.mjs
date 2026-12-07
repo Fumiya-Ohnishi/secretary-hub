@@ -15,8 +15,8 @@
 //   node tools/reel/render_record_reel.mjs <台本.json> <出力フォルダ> --cuts
 //   → テロップを消した絵(場面の #tele・.tele・[data-telop] を隠す)で、台本の1行=1カットの mp4(声つき)を cut_01.mp4… に、
 //     声だけの voice.wav、カットごとのテロップ・強調の語(**…**)・秒を cuts.json に書き出す。テロップは Edits で入れる
-//   --cuts は高画質(2026-12-08 社長「カットも高画質で」): 1440×2560(Edits の 2K と同じ)で描き、カットはコマ画像から直接
-//     1回だけ圧縮する(書き出した mp4 を切り直さない=画質を2回落とさない)。倍率は REEL_SCALE で変えられる(例: 2 で 2160×3840)
+//   --cuts は高画質(2026-12-08 社長「カットも高画質で」「4K にして」): 2160×3840(4K)で描き、カットはコマ画像から直接
+//     1回だけ圧縮する(書き出した mp4 を切り直さない=画質を2回落とさない)。倍率は REEL_SCALE で変えられる(例: 4/3=1.3333 で 1440×2560)
 import { chromium } from "playwright-core";
 import { makeWork } from "./tmpwork.mjs";
 import { readFileSync, writeFileSync, mkdirSync, existsSync, mkdtempSync } from "fs";
@@ -33,7 +33,7 @@ const FPS = Number(process.env.REEL_FPS || 30);
 const INTRO = 0.1, GAP = 0.3, OUTRO = 1.2; // 2026-11-11: 冒頭の無音 0.4→0.1秒(3秒以内の離脱が50%以上だったため。0秒目から声)
 const CUTS = process.argv.includes("--cuts");
 // 描く倍率。場面の HTML は 1080×1920 のまま、deviceScaleFactor で細かく描く(文字・線がくっきりする)
-const SCALE = Number(process.env.REEL_SCALE || (CUTS ? 4 / 3 : 1));
+const SCALE = Number(process.env.REEL_SCALE || (CUTS ? 2 : 1));
 const OUT_W = Math.round(1080 * SCALE / 2) * 2, OUT_H = Math.round(1920 * SCALE / 2) * 2;
 const HQ = CUTS || SCALE > 1;
 const ENC = HQ ? ["-preset", "slow", "-crf", "14", "-tune", "animation"] : ["-preset", "medium", "-crf", "19"];

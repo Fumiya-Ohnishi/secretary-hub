@@ -7,7 +7,7 @@ import { tmpdir } from "os";
 
 const PREFIXES = ["rec-reel-", "reel-"];
 const STALE_MS = 6 * 3600 * 1000; // これより古い消し残しは、次の書き出しのときに片付ける
-const MIN_FREE_GB = 5; // 空きがこれより少なければ書き出しを始めない
+const MIN_FREE_GB = 8; // 空きがこれより少なければ書き出しを始めない(2026-12-08 カットを 4K にしたため 5→8)
 
 export function makeWork(prefix) {
   // 前回までの消し残し(書き出しが強制終了したときなど)を片付ける
