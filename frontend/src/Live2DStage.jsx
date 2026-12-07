@@ -76,7 +76,9 @@ export default function Live2DStage({ mood, speaking, levelRef, onError, state =
   // 動作確認用: URL に ?sena=listening などを付けると、その状態の動きを見られる
   const forced = typeof location !== "undefined" ? new URLSearchParams(location.search).get("sena") : null;
   stateRef.current = forced || (speaking ? "speaking" : state);
-  if (forced === "speaking") speakingRef.current = true;
+  if (forced === "speaking" || forced === "arms") speakingRef.current = true;
+  const forcedArms = forced === "arms";
+  if (forcedArms) stateRef.current = "speaking";
 
   useEffect(() => {
     let app = null;
@@ -229,17 +231,21 @@ export default function Live2DStage({ mood, speaking, levelRef, onError, state =
           else if (p > 2.5) gestureRef.current = null;
         }
 
-        // 腕: 話し中は 5〜10秒に1回、1.5〜2.5秒だけ手を上げる(人さし指 / 手のひら / 両手を広げる)。考え中は人さし指。喜んだ瞬間は手を振る
+        // 腕: 話し中は 3.5〜7秒に1回、1.5〜2.5秒だけ手を上げる(人さし指 / 手のひら / 両手を広げる)。考え中は人さし指。喜んだ瞬間は手を振る
         let armR = 0, armL = 0, hand = handCur;
         if (st === "speaking") {
-          if (prevSt !== "speaking") arm.next = now + 1200 + Math.random() * 1500;
+          if (prevSt !== "speaking") arm.next = now + 800 + Math.random() * 1000;
           if (now > arm.next) {
             const r = Math.random();
-            arm = { until: now + 1500 + Math.random() * 1000, next: now + 5000 + Math.random() * 5000,
+            arm = { until: now + 1500 + Math.random() * 1000, next: now + 3500 + Math.random() * 3500,
                     r: 1, l: r < 0.25 ? 1 : 0, hand: r < 0.25 ? 0 : r < 0.65 ? 1 : 0 };
           }
           if (now < arm.until) { armR = arm.r; armL = arm.l; hand = arm.hand; }
         } else if (st === "thinking") { armR = 1; hand = 1; }
+        if (forcedArms) { // 動作確認用 ?sena=arms: 2秒ごとに 人さし指 → 下ろす → 手のひら → 下ろす → 両手 → 下ろす
+          const ph = Math.floor(t / 2) % 6;
+          armR = ph % 2 === 0 ? 1 : 0; armL = ph === 4 ? 1 : 0; hand = ph === 0 ? 1 : 0;
+        }
         if (g && g.kind === "pleased" && (now - g.start) / 1000 < 1.4) { armR = 1; hand = 0; hz -= 3; }
         prevSt = st;
         const ar = ease("armR", armR, 8, dt), al = ease("armL", armL, 8, dt);
