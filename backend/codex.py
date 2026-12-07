@@ -245,7 +245,12 @@ def opinion(task: str, limit_min: int = 15) -> str:
         if not text:
             text = (r.stdout or "").strip()[-6000:]
         if r.returncode != 0 and not text:
-            raise RuntimeError((r.stderr or "")[-300:] or f"終了コード {r.returncode}")
+            err = (r.stderr or "").strip()
+            # 「Error: …」の行を先に出す(後ろ300字だけだと Node の呼び出し順の行しか残らず、原因が読めなかった。2026-12-07)
+            first = next((l.strip() for l in err.splitlines() if "Error" in l and " at " not in l), "")
+            if "Missing optional dependency" in first:
+                first = "Codex の本体が Mac の Node.js に合っていません。ターミナルで npm install -g @openai/codex@latest を実行してください(" + first[:120] + ")"
+            raise RuntimeError(first or err[-300:] or f"終了コード {r.returncode}")
         if re.search(r"(読む|読み取る|読取)手段がな|資料を確認できな|ファイルを(読め|開け)な|指定資料は未読", text):
             # 読めずに意見だけ出した、と分かるようにする(2026-11-10 社長: 顧問が資料を確認できていないのでは)
             text = ("> ⚠ 秘書ハブより: 社外顧問は今回、会社のフォルダの資料を読めていません。以下は資料を見ていない意見です。"
