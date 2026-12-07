@@ -356,6 +356,13 @@ def crosspost_candidates(platform: str) -> List[dict]:
             continue
         post = content._post(path)
         posted = _posted_on(meta.get("also_posted", ""), platform)
+        # TikTok・YouTube には、Instagram の曲を入れていない版を出す(P-107。2026-12-08 社長)
+        no_version = False
+        if post.get("media_other"):
+            post["media"] = [m for m in post["media"] if m["kind"] != "video"] + post["media_other"]
+        elif any(content.IG_MUSIC_MARK in m["name"] for m in post["media"] if m["kind"] == "video"):
+            post["media"] = [m for m in post["media"] if not (m["kind"] == "video" and content.IG_MUSIC_MARK in m["name"])]
+            no_version = True
         wk = path.parent.name
         y, w = (int(x) for x in wk.split("-"))
         mon = datetime.date.fromisocalendar(y, w, 1)
@@ -364,8 +371,9 @@ def crosspost_candidates(platform: str) -> List[dict]:
             "week_label": f"{w}週({mon.month}/{mon.day}〜{(mon + datetime.timedelta(days=6)).month}/{(mon + datetime.timedelta(days=6)).day})",
             "month": content._week_month(wk),
             "recommended": explicit,
-            "reason": meta.get("crosspost_note", "") or ("SNS運用部のおすすめ" if explicit else "承認済みのリール(縦長のまま出せる)"),
-            "ready": meta.get("status") in READY,
+            "reason": ("TikTok・YouTube 用の版(Instagram の曲なし)がまだありません。映像部が作るまで出さない。" if no_version else "")
+                      + (meta.get("crosspost_note", "") or ("SNS運用部のおすすめ" if explicit else "承認済みのリール(縦長のまま出せる)")),
+            "ready": meta.get("status") in READY and not no_version,
             "posted_on": posted,
         })
         out.append(post)

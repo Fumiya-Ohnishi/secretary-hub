@@ -107,6 +107,7 @@ def _post(path: Path) -> dict:
     secs = sections(body)
     assets = [a.strip() for a in meta.get("assets", "").split(",") if a.strip()]
     media, cover, cover_note = _media(meta, assets)
+    media, media_other = _split_versions(meta.get("platform", ""), media)
     d = {
         "path": str(path.relative_to(company.COMPANY_DIR)),
         "file": path.name,
@@ -123,6 +124,7 @@ def _post(path: Path) -> dict:
         "author": meta.get("author", ""),
         "assets": assets,
         "media": media,
+        "media_other": media_other,  # TikTok・YouTube 用の版(Instagram の曲を使っていない方)
         "cover": cover,
         "cover_note": cover_note,
         "sections": secs,
@@ -230,6 +232,23 @@ def _media(meta: Dict[str, str], assets: List[str]) -> Tuple[List[dict], Optiona
              "how": "1枚目として投稿(一覧に出るのはこの1枚)" if fmt == "carousel" else
                     "投稿画面の「カバーを編集」→「カメラロールから追加」で選ぶ" if fmt == "reel" else ""} if cover_path else None
     return items, cover, cover_note
+
+
+IG_MUSIC_MARK = "_igmusic"  # Edits で Instagram の曲を入れた版の名前の印(playbooks/edits_reel.md)
+
+
+def _split_versions(platform: str, media: List[dict]) -> Tuple[List[dict], List[dict]]:
+    """リールの動画を、媒体ごとの版に分ける(2026-12-08 社長「インスタなら Edits で作成したインスタ用の動画になっているか」)。
+    Instagram の投稿: 投稿する素材は Instagram 用の版(名前に _igmusic)だけ。もう一方(いつもの BGM)は TikTok・YouTube 用として別に返す"""
+    vids = [m for m in media if m["kind"] == "video"]
+    ig = [m for m in vids if IG_MUSIC_MARK in Path(m["path"]).stem]
+    if not ig:
+        return media, []
+    other = [dict(m, label="動画(TikTok・YouTube 用・いつもの BGM)") for m in vids if m not in ig]
+    if platform == "instagram":
+        keep = [m for m in media if m["kind"] != "video" or m in ig]
+        return [dict(m, label="動画(Instagram 用・Instagram の曲)") if m in ig else m for m in keep], other
+    return media, other
 
 
 def list_weeks() -> List[dict]:
@@ -460,6 +479,11 @@ def _organize_one(post: dict, dst_dir: Path) -> int:
             want[f"表紙{src.suffix.lower()}"], origin[f"表紙{src.suffix.lower()}"] = src, post["cover"]["path"]
         else:
             missing = True
+    for j, m in enumerate(post.get("media_other") or [], 1):  # TikTok・YouTube 用の版は、同じ投稿のフォルダの中の別のフォルダへ
+        src = _src(m["path"])
+        if src:
+            fname = f"TikTok・YouTube用/動画{'' if j == 1 else j}{src.suffix.lower()}"
+            want[fname], origin[fname] = src, m["path"]
     text = post.get("caption") or ""
     if post.get("article"):
         text = post["article"]["title"] + "\n\n" + post["article"]["plain"]
@@ -469,6 +493,7 @@ def _organize_one(post: dict, dst_dir: Path) -> int:
     dst_dir.mkdir(parents=True, exist_ok=True)
     for fname, src in want.items():
         dst = dst_dir / fname
+        dst.parent.mkdir(parents=True, exist_ok=True)
         if dst.exists() and dst.stat().st_size == src.stat().st_size:
             continue
         shutil.copy2(src, dst)

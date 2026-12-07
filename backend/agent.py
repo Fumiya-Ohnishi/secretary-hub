@@ -196,6 +196,10 @@ def _job_prompt(job: dict) -> str:
             lines.append(f"3. 投稿の中身ができたら、品質管理部の {names} にそれぞれチェックさせ、品質管理部長「{lead}」が合否を判定する。"
                          "不合格の指摘は直して再判定(最大2回)。合否票は content/drafts/YYYY-WW/_check.md、指摘は data/corrections.md に残す")
             lines.append("4. 合格した投稿だけ、状態を「承認待ち」にする")
+    if job["department"] == "映像":  # 2026-12-08 社長 B(P-128): Instagram のリールは Edits で仕上げる
+        lines.append("※ Instagram のリールは Edits で仕上げる(playbooks/edits_reel.md。2026-12-08 社長 P-128。12/9 以降に出す分から)。"
+                     "Edits が開いていなければ、報告の「## 社長への確認」に「Edits を開いてください」と書いて止める。"
+                     "書き出した2つの版(Instagram 用 <名前>_igmusic.mp4 と TikTok・YouTube 用 <名前>.mp4)を両方とも投稿ファイルの assets に書き、前の版は外す(秘書ハブは名前の _igmusic で見分け、Instagram の投稿には Instagram 用だけ、TikTok・YouTube には もう一方を出す)")
     lines += ["", "## 守ること",
               "- CLAUDE.md(就業規則)と playbooks/learned_rules.md に従う。成果物は所定のフォルダに保存する(投稿セットは playbooks/post_format.md の形式)",
               "- 外部への投稿・申請・購入・ログインはしない。承認済み・差し戻しにはしない(承認は社長だけ)",
@@ -292,6 +296,7 @@ def _run_job(job_id: str):
         before = worklog.snapshot()
     except Exception:
         before = None
+    job["waiting_before"] = _waiting_posts()  # 始める前から承認待ちだった投稿(この作業のものとして数えない)
     if job["department"] == "Codex":
         return _run_codex_job(job, before)
     advisor = _codex_before(job)
@@ -378,6 +383,17 @@ DECISION_ONLY = ("決める", "承認か差し戻し", "を確認し", "で確�
 NEEDS_PRESIDENT = ("社長の承認", "社長に確認", "社長が決め", "社長の判断", "承認待ちにする")
 
 
+def _waiting_posts() -> List[str]:
+    out = []
+    for p in (company.COMPANY_DIR / "content" / "drafts").glob("20*-*/[0-9]*.md"):
+        try:
+            if "status: 承認待ち" in p.read_text(encoding="utf-8")[:600]:
+                out.append(str(p.relative_to(company.COMPANY_DIR)))
+        except Exception:
+            pass
+    return out
+
+
 def decide_task_status(job: dict, files: List[str]) -> tuple:
     """作業が終わったタスクの状態を、秘書が決める(完了判定は秘書の仕事: 就業規則)
     - 作業が止まった(エラー・時間切れ) → 未着手(やり直しが必要)
@@ -400,8 +416,13 @@ def decide_task_status(job: dict, files: List[str]) -> tuple:
             detail = f"完了条件 {acc['passed']}/{acc['total']} 合格。未合格: " + "・".join(acc["failing"][:3])
         return "未着手", f"作業が途中で止まりました(完了条件が未合格)。{detail}。秘書が続きを再依頼(引き継ぎメモから続ける)"
     waiting = []
-    for f in files:
-        if POST_FILE_RE.match(f):
+    # 承認待ちにするのは、この作業が投稿を承認待ちにしたときだけ(2026-12-08 社長「確認する項目がないのに承認待ち」):
+    # 始める前から承認待ちだった投稿・ほかの作業や取り込みで変わった投稿は数えない。投稿を作る・点検する部署の作業だけ
+    makes_posts = (DEPT_FULL.get(job.get("department", ""), "") in CHECKED_DEPARTMENTS
+                   or job.get("department") in ("品質管理", "Codex"))
+    prior = set(job.get("waiting_before") or [])
+    for f in files if makes_posts else []:
+        if POST_FILE_RE.match(f) and f not in prior:
             try:
                 if "status: 承認待ち" in (company.COMPANY_DIR / f).read_text(encoding="utf-8")[:600]:
                     waiting.append(f)

@@ -60,6 +60,7 @@ async def start_scheduler():
     asyncio.create_task(scheduler.loop())  # 決まった時間に動く係
     asyncio.create_task(adopt.run_once())   # 一度だけ: 親につながっていないタスクの棚卸しを秘書室に頼む(平日)
     asyncio.create_task(_unstick_once())     # 一度だけ: 止まっていた作業の片づけ(2026-12-08 社長 A)
+    asyncio.create_task(_rebuild_once())     # 一度だけ: 50週の 12/9〜の投稿を目標から作り直す(2026-12-08 社長 P-129)
     asyncio.create_task(_postplan_once())    # 一度だけ: 下書きのままの本アカウントの投稿を、承認待ちまで仕上げる工程を起票(2026-12-07 社長)
     asyncio.create_task(media_loop())       # 完成した画像・動画を Google ドライブへ写す
     asyncio.create_task(reels_loop())       # 声なしのリールを声入りに書き出し直す
@@ -78,6 +79,15 @@ async def _unstick_once():
         await unstick.run_once()
     except Exception as e:
         print("止まった作業の片づけに失敗:", e)
+
+
+async def _rebuild_once():
+    await asyncio.sleep(30)  # 止まった作業の片づけのあと・タスクの整理(60秒後)の前
+    try:
+        import rebuild
+        await rebuild.run_once()
+    except Exception as e:
+        print("50週の作り直しの起票に失敗:", e)
 
 
 async def _postplan_once():
