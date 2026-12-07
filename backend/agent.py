@@ -1565,9 +1565,14 @@ async def weekly_report(week: Optional[str] = None) -> dict:
         "posts": [{k: p[k] for k in ("id", "platform", "format", "title", "status", "scheduled", "posted")} for p in posts],
         "jobs": [{k: j[k] for k in ("department", "title", "status", "started")} for j in job_list()[:15]],
     }
+    # 週の途中で秘書が書きためた戦略の記録(reports/_work/<週>_戦略の記録.md)を「戦略判断」の節に入れる
+    notes = company.COMPANY_DIR / "reports" / "_work" / f"{week}_戦略の記録.md"
+    if notes.exists():
+        facts["strategy_notes"] = notes.read_text(encoding="utf-8")[:6000]
     md = await _one_shot(
         "あなたはAI会社の秘書。週次レポートを、与えられたテンプレートの見出し構成どおりにマークダウンで書く。"
         "数値は与えられたデータだけを使い、無いものは「データなし」と書く(推測で埋めない)。"
+        "strategy_notes があれば、その中身を「戦略判断」の節にそのまま要約して必ず載せる。"
         "タイトルの YYYY-WW は対象週に置き換える。前置きや説明は付けず、レポート本文だけを出力する。",
         f"## テンプレート\n{template}\n\n## データ(JSON)\n{json.dumps(facts, ensure_ascii=False)}", 12000)
     md = re.sub(r"^```(?:markdown)?\s*|\s*```$", "", md.strip())
