@@ -90,15 +90,23 @@ function GoalBlock({ title, data, empty }) {
 
 export default function Goals({ notify }) {
   const [sel, setSel] = useState({ month: "", week: "" });
+  const [acc, setAcc] = useState("main");
   const [d, setD] = useState(null);
   useEffect(() => {
-    getGoals(sel.month, sel.week).then(setD).catch((e) => notify?.(e.message, "error"));
-  }, [sel.month, sel.week]);
+    getGoals(sel.month, sel.week, acc).then(setD).catch((e) => notify?.(e.message, "error"));
+  }, [sel.month, sel.week, acc]);
   if (!d) return <div className="muted">読み込み中…</div>;
   const goMonth = (m) => setSel({ month: m, week: "" });
+  const accLabel = (d.accounts.find((a) => a.id === d.account) || {}).label || "";
   return (
     <div className="goals">
       <div className="g-bar">
+        <div className="g-acc" role="tablist" aria-label="アカウントを選ぶ">
+          {d.accounts.map((a) => (
+            <button key={a.id} role="tab" aria-selected={a.id === d.account} className={`g-acc-b ${a.id === d.account ? "on" : ""}`}
+                    onClick={() => { setAcc(a.id); setSel({ month: d.month, week: d.week }); }}>{a.label}</button>
+          ))}
+        </div>
         <div className="g-sel">
           <button className="btn sm" onClick={() => goMonth(shiftMonth(d.month, -1))} aria-label="前の月">‹</button>
           <select value={d.month} onChange={(e) => goMonth(e.target.value)} aria-label="月を選ぶ">
@@ -117,10 +125,10 @@ export default function Goals({ notify }) {
         </div>
       </div>
 
-      <GoalBlock title={`${monthLabel(d.month)}の目標`} data={d.month_goals}
-                 empty="この月の目標はまだ作られていません(月初の全体会議で経営戦略部が決めます)。" />
-      <GoalBlock title={`${weekLabel(d.week)}(${d.week_range.replace(/\d{4}-/g, "").replace(/-/g, "/")})の目標`} data={d.week_goals}
-                 empty="この週の目標はまだ作られていません(月曜の企画会議で決め、金曜の振り返り会議で実績を書きます)。" />
+      <GoalBlock title={`${accLabel}・${monthLabel(d.month)}の目標`} data={d.month_goals}
+                 empty={d.account === "all" ? "全社の月の目標はありません(アカウントに付かない目標があるときだけ、月初の全体会議で決めます)。" : "この月の目標はまだ作られていません(月初の全体会議で経営戦略部が決めます。月初の会議より前に新しい月の週が来るときは、水曜に仮で立てます)。"} />
+      <GoalBlock title={`${accLabel}・${weekLabel(d.week)}(${d.week_range.replace(/\d{4}-/g, "").replace(/-/g, "/")})の目標`} data={d.week_goals}
+                 empty={d.account === "all" ? "全社の週の目標はありません。" : "この週の目標はまだ作られていません(前の週の水曜 9:00 に経営戦略部が立て、10:00 からの翌週分の投稿づくりはそれを読んでから始めます。実績は金曜の振り返り会議で書きます)。"} />
 
       <section className="card g-block">
         <div className="card-head"><h3>この週に判定する施策</h3><span className="muted small">data/improvements.md の確認日・判定日がこの週のもの</span></div>
