@@ -252,6 +252,11 @@ _clean_state: dict = {}
 async def media_loop():
     while True:
         try:
+            if not _clean_state.get("tidied"):  # 起動して最初の1回: 週フォルダの直下を「投稿ごと」と「作業用の元ファイル」だけにする
+                _clean_state["tidied"] = True
+                moved = await asyncio.to_thread(content.tidy_drive_weeks)
+                if moved:
+                    print(f"  ドライブの週フォルダを整理しました({moved} 件を「作業用の元ファイル」へ)")
             n = await asyncio.to_thread(content.sync_media)
             if n:
                 print(f"  画像・動画 {n} 件を Google ドライブ({content.media_dir()})へ保存しました")

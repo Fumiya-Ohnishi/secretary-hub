@@ -15,6 +15,16 @@ import company
 POST_STATUSES = ["下書き", "承認待ち", "承認済み", "差し戻し", "投稿済み"]
 PLATFORM_JA = {"instagram": "Instagram", "x": "X", "threads": "Threads", "note": "note", "tiktok": "TikTok", "youtube": "YouTube"}
 WEEK_RE = re.compile(r"^\d{4}-\d{2}$")
+RAW_DIR_NAME = "作業用の元ファイル"  # ドライブの週フォルダで、投稿ごと以外の画像・動画をまとめる所(2026-12-08 社長「投稿ごとと同じ階層がごちゃごちゃ」)
+
+
+def drive_rel(rel: str) -> Path:
+    """content/output/ からの相対パス → ドライブ「投稿素材/」の中の相対パス。
+    週フォルダの画像・動画は「YYYY-WW/作業用の元ファイル/…」に入れ、週フォルダの直下には「投稿ごと」だけを見せる"""
+    parts = Path(rel).parts
+    if len(parts) >= 2 and WEEK_RE.match(parts[0]) and parts[1] not in (POST_DIR_NAME, RAW_DIR_NAME):
+        return Path(parts[0], RAW_DIR_NAME, *parts[1:])
+    return Path(rel)
 
 
 def drafts_dir() -> Path:
@@ -277,18 +287,52 @@ def media_dir() -> Optional[Path]:
 ARCHIVE_DIRS = ("brand/samples", "brand/options", "brand/icons", "brand/prototypes")
 
 
-def _copy_tree(src_root: Path, dst_root: Path) -> int:
+def _copy_tree(src_root: Path, dst_root: Path, mapper=None) -> int:
     n = 0
     if not src_root.is_dir():
         return 0
     for src in src_root.rglob("*"):
         if src.is_file() and src.suffix.lower() in MEDIA_EXT:
-            dst = dst_root / src.relative_to(src_root)
+            rel = src.relative_to(src_root)
+            dst = dst_root / (mapper(str(rel)) if mapper else rel)
             if dst.exists() and dst.stat().st_size == src.stat().st_size:
                 continue
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dst)
             n += 1
+    return n
+
+
+def tidy_drive_weeks() -> int:
+    """ドライブの週フォルダの直下にある「投稿ごと」以外のもの(画像・動画・作業フォルダ)を「作業用の元ファイル」へ動かす。動かした数を返す"""
+    md = media_dir()
+    n = 0
+    if not md or not md.is_dir():
+        return 0
+    for wk in sorted(d for d in md.iterdir() if d.is_dir() and WEEK_RE.match(d.name)):
+        for item in list(wk.iterdir()):
+            if item.name in (POST_DIR_NAME, RAW_DIR_NAME) or item.name.startswith("."):
+                continue
+            dst = wk / RAW_DIR_NAME / item.name
+            try:
+                if dst.exists():
+                    if item.is_file() and dst.is_file() and dst.stat().st_size == item.stat().st_size:
+                        item.unlink()  # 同じものが移し先にある
+                    elif item.is_dir():
+                        for f in list(item.rglob("*")):
+                            if f.is_file():
+                                t = dst / f.relative_to(item)
+                                if not t.exists():
+                                    t.parent.mkdir(parents=True, exist_ok=True)
+                                    shutil.move(str(f), str(t))
+                                    n += 1
+                        shutil.rmtree(item, ignore_errors=True) if not any(x.is_file() for x in item.rglob("*")) else None
+                    continue
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(item), str(dst))
+                n += 1
+            except OSError as e:
+                print("ドライブの整理でエラー:", item, e)
     return n
 
 
@@ -298,7 +342,7 @@ def sync_media() -> int:
     dst_root = media_dir()
     if not dst_root:
         return 0
-    n = _copy_tree(company.COMPANY_DIR / "content" / "output", dst_root)
+    n = _copy_tree(company.COMPANY_DIR / "content" / "output", dst_root, drive_rel)
     for rel in ARCHIVE_DIRS:
         n += _copy_tree(company.COMPANY_DIR / rel, dst_root.parent / "ブランド資料" / rel.split("/", 1)[1])
     return n
@@ -324,7 +368,7 @@ def prune_local_media() -> int:
         st = src.stat()
         if st.st_mtime > limit:
             continue
-        dst = dst_root / src.relative_to(src_root)
+        dst = dst_root / drive_rel(str(src.relative_to(src_root)))
         try:
             if dst.is_file() and dst.stat().st_size == st.st_size:  # ドライブに同じものがあるときだけ
                 src.unlink()
@@ -502,7 +546,7 @@ def _unneeded(path: Path, root: Path, used: dict, now: float) -> bool:
     base = re.sub(r"_cover(\.\w+)$", r".mp4", name)  # 使われている動画の表紙は残す
     if base != name and base in pool:
         return False
-    rel_dirs = path.relative_to(root).parts[:-1]
+    rel_dirs = [d for d in path.relative_to(root).parts[:-1] if d != RAW_DIR_NAME]
     if any(WORK_DIR_RE.search(d) for d in rel_dirs) or TEST_NAME_RE.search(path.stem):
         return "work"                   # 作業用・点検用・テストのもの(どの投稿にも使われていない)
     return "unused" if age >= CLEAN_UNUSED_DAYS else False  # どの投稿にも使われないまま14日たったもの
@@ -545,7 +589,7 @@ def _posted_plan(root: Optional[Path]) -> Tuple[List[Path], List[Path]]:
             for rel in [m["path"] for m in post.get("media") or []] + ([post["cover"]["path"]] if (post.get("cover") or {}).get("path") else []):
                 if not rel.startswith("content/output/"):
                     continue
-                for cand in (root / rel[len("content/output/"):], company.COMPANY_DIR / rel):
+                for cand in (root / drive_rel(rel[len("content/output/"):]), root / rel[len("content/output/"):], company.COMPANY_DIR / rel):
                     if cand.is_file() and POST_DIR_NAME not in cand.parts:
                         copy_ok = any(c.is_file() and c.stat().st_size == cand.stat().st_size for c in dst.glob("*") if c.suffix.lower() == cand.suffix.lower())
                         if copy_ok or days >= POSTED_KEEP_FOLDER_DAYS:
@@ -689,9 +733,9 @@ def safe_path(rel: str) -> Path:
     p = (company.COMPANY_DIR / rel).resolve()
     md = media_dir()
     if md and rel.startswith("content/output/"):  # 画像・動画は Google ドライブを先に見る
-        m = (md / rel[len("content/output/"):]).resolve()
-        if md.resolve() in m.parents and m.is_file():
-            return m
+        for m in ((md / drive_rel(rel[len("content/output/"):])).resolve(), (md / rel[len("content/output/"):]).resolve()):
+            if md.resolve() in m.parents and m.is_file():
+                return m
     if root != p and root not in p.parents:
         raise PermissionError("content/ の外のファイルは開けません")
     if not p.is_file() and md and rel.startswith("content/output/"):
