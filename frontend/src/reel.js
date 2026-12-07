@@ -39,6 +39,29 @@ function loadCore() {
 }
 
 let app, model, mouth = 0, level = 0, mood = null, spec = null, tl = null;
+let pose = {}, gestureT = 0, gestureLen = 1, frameT = 0, paramIds = new Set();
+
+// 身振り(2026-12-07 社長「解説で入れたときは身振り手振りで説明させて」)。台本の lines[].gesture で選ぶ。
+// 今のモデルで動くのは頭・体・目線。腕(ParamArmLA/RA・ParamHandL/R)はモデルに足したら自動で動く(無ければ飛ばす)。
+//   値は「出だしで寄せて、行の終わりで戻す」。数字は目標値
+const GESTURES = {
+  nod:   { ParamAngleY: -12, ParamBodyAngleY: -3 },                      // うなずく(言い切り・まとめ)
+  tilt:  { ParamAngleZ: 10, ParamEyeBallX: 0.3, ParamEyeBallY: 0.4 },     // 首をかしげる(問いかけ)
+  lean:  { ParamBodyAngleX: 8, ParamAngleX: 12, ParamEyeBallX: 0.6 },     // 体ごと寄る(見せたい物の方へ)
+  point: { ParamAngleX: 15, ParamBodyAngleX: 6, ParamEyeBallX: 0.7, ParamArmRA: 1, ParamHandR: 1 },   // 指さす(右の物)
+  point_left: { ParamAngleX: -15, ParamBodyAngleX: -6, ParamEyeBallX: -0.7, ParamArmLA: 1, ParamHandL: 1 },
+  count: { ParamAngleY: 4, ParamArmRA: 0.7, ParamHandR: 0.5 },            // 指で数える(1つ目・2つ目)
+  open:  { ParamAngleY: 6, ParamArmLA: 0.5, ParamArmRA: 0.5, ParamHandL: 0, ParamHandR: 0 },   // 手を広げる(つまり・まとめ)
+  think: { ParamAngleX: -8, ParamAngleY: 8, ParamEyeBallX: -0.5, ParamEyeBallY: 0.6, ParamArmRA: 0.4, ParamHandR: 0.3 }, // 考える(悩みの代弁)
+  wave:  { ParamAngleZ: -6, ParamArmRA: 1, ParamHandR: 0 },               // 手を振る(冒頭・締め)
+};
+const easeInOut = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2);
+function gestureWeight() {
+  const inT = Math.min(0.35, gestureLen / 3), outT = Math.min(0.35, gestureLen / 3);
+  if (gestureT < inT) return easeInOut(gestureT / inT);
+  if (gestureT > gestureLen - outT) return easeInOut((gestureLen - gestureT) / outT);
+  return 1;
+}
 
 async function init() {
   await loadCore();
@@ -83,7 +106,17 @@ async function init() {
     const target = level < 0.02 ? 0 : Math.min(1, (level - 0.02) * 6);
     mouth += (target - mouth) * 0.6;
     core.setParameterValueById("ParamMouthOpenY", mouth);
+    // 身振り: 表情の上から足す。話している間は体を少し揺らす(声の大きさに合わせて)
+    const w = gestureWeight();
+    for (const [id, v] of Object.entries(pose)) {
+      if (!paramIds.has(id)) continue;
+      const wave = id === "ParamArmRA" && pose === GESTURES.wave ? Math.sin(frameT * 9) * 0.25 : 0;
+      core.addParameterValueById(id, (v + wave * v) * w);
+    }
+    if (paramIds.has("ParamBodyAngleZ")) core.addParameterValueById("ParamBodyAngleZ", Math.sin(frameT * 2.2) * 1.5 * Math.min(1, level * 8));
+    if (paramIds.has("ParamAngleY")) core.addParameterValueById("ParamAngleY", mouth * 2.5);
   });
+  paramIds = new Set(core.getModel().parameters.ids);
   await document.fonts.ready;
 }
 const ready = init().then(() => true).catch((e) => { console.error(e); return String(e); });
@@ -113,6 +146,10 @@ window.reelFrame = (i) => {
   const want = (line?.mood) || spec.mood || "normal";
   if (want !== mood) { mood = want; try { model.expression(want); } catch (e) {} }
   level = tl.levels[i] || 0;
+  frameT = t;
+  pose = (line?.gesture && GESTURES[line.gesture]) || {};
+  gestureT = cur ? t - cur.start : 0;
+  gestureLen = cur ? Math.max(0.6, cur.end - cur.start) : 1;
   model.update(1000 / tl.fps);
   app.renderer.render(app.stage);
   return t;
