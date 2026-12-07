@@ -1286,3 +1286,8 @@ select.status-sel { color-scheme: dark; }
 .g-acc-b { padding: 6px 14px; border-radius: 999px; border: 1px solid var(--line, #33395a); background: transparent; color: inherit; cursor: pointer; font-size: 13px; }
 .g-acc-b.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
 .my-later-h { margin: 8px 0 4px; }
+
+/* 投稿の作り手(当社 / Muse など / 不明 / 始める前。2026-12-08 社長) */
+.maker-tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 8px; font-size: 11px; line-height: 18px; white-space: nowrap; background: #eef0f3; color: #555; }
+.maker-tag.ours { background: #e6f4ea; color: #1e6b34; }
+.maker-tag.muse { background: #f3e8fd; color: #6b2fa3; }

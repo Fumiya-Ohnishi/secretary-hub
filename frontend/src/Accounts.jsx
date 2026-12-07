@@ -596,7 +596,7 @@ function AutoStats({ data, platform, account, notify, onDone }) {
               <tbody>{a.rows.map((r) => (
                 <tr key={r.media_id}>
                   <td>{r.posted_at}</td><td>{r.kind}</td>
-                  <td className="auto-cap">{r.url ? <a href={r.url} target="_blank" rel="noreferrer">{(r.caption || "(本文なし)").slice(0, 24)}</a> : (r.caption || "").slice(0, 24)}{r.content_id ? <span className="muted small"> {r.content_id}</span> : null}</td>
+                  <td className="auto-cap">{r.url ? <a href={r.url} target="_blank" rel="noreferrer">{(r.caption || "(本文なし)").slice(0, 24)}</a> : (r.caption || "").slice(0, 24)}{r.content_id ? <span className="muted small"> {r.content_id}</span> : null}{r.maker ? <span className={"maker-tag " + (r.maker === "当社" ? "ours" : r.maker === "Muse など" ? "muse" : "other")}>{r.maker}</span> : null}</td>
                   {a.columns.map((c) => <td key={c.key}>{r[c.key] === "" || r[c.key] == null ? "—" : Number(r[c.key]).toLocaleString()}</td>)}
                   <td className="muted small">{r.date}</td>
                 </tr>
