@@ -50,4 +50,12 @@ fi
 if [ ! -f frontend/public/live2d/core/live2dcubismcore.js ]; then
   echo "ℹ Live2D の Cubism Core が無いため、秘書は静止画で表示されます(README の「Live2D の秘書」を参照)"
 fi
+# セナの声(VOICEVOX)。起動していなければ一緒に起動する(2026-12-08 社長「声がセナの声でなくて AI の音声になっている」)
+if ! curl -s -m 2 http://127.0.0.1:50021/version >/dev/null 2>&1; then
+  if open -ga VOICEVOX 2>/dev/null; then
+    echo "→ セナの声(VOICEVOX)を起動しました(20秒ほどで声が切り替わります)"
+  else
+    echo "⚠ VOICEVOX が見つかりません。VOICEVOX のアプリを開くとセナの声になります(https://voicevox.hiroshiba.jp)"
+  fi
+fi
 backend/venv/bin/python backend/main.py
