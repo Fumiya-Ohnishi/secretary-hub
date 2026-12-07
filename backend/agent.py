@@ -372,6 +372,7 @@ def _run_job(job_id: str):
             pass
 
 
+WAIT_MARK = "[承認待ちの投稿: "  # 承認待ちにしたタスクの備考に、どの投稿かを書く印
 POST_FILE_RE = re.compile(r"^content/drafts/\d{4}-\d{2}/\d+[^/]*\.md$")
 DECISION_ONLY = ("決める", "承認か差し戻し", "を確認し", "で確認", "を読み", "選択")  # 社長の判断だけで終わるタスク
 NEEDS_PRESIDENT = ("社長の承認", "社長に確認", "社長が決め", "社長の判断", "承認待ちにする")
@@ -403,11 +404,11 @@ def decide_task_status(job: dict, files: List[str]) -> tuple:
         if POST_FILE_RE.match(f):
             try:
                 if "status: 承認待ち" in (company.COMPANY_DIR / f).read_text(encoding="utf-8")[:600]:
-                    waiting.append(Path(f).name)
+                    waiting.append(f)
             except Exception:
                 pass
-    if waiting:
-        return "承認待ち", f"作業完了。承認待ちの投稿 {len(waiting)}本(投稿タブで確認・承認は社長)"
+    if waiting:  # どの投稿かを残す: 社長が投稿を承認したら、秘書がこのタスクを締める(tidy_tasks)
+        return "承認待ち", f"作業完了。承認待ちの投稿 {len(waiting)}本(投稿タブで確認・承認は社長){WAIT_MARK}{', '.join(waiting)}]"
     if job.get("asked_tasks"):  # 社長への確認は子のタスク(確認待ち)。親は答えが出て続きが終わるまで締めない(2026-11-15 社長)
         return "進行中", f"作業は一区切り。社長への確認 {'・'.join(job['asked_tasks'])}(確認待ち)の答えを待って続ける"
     # 2026-11-15 社長「確認は無いと出ているのに確認タスクができる」: 依頼文の言葉だけで確認待ちにしない。
@@ -449,6 +450,38 @@ async def tidy_tasks() -> dict:
                     await progress.check(t["key"])
             except Exception:
                 pass
+    # 承認待ちのタスク: 社長が投稿タブで投稿を承認・差し戻ししたら、タスクも締める(2026-12-08 社長「承認待ちのタスクが消えない」)
+    for t in data["tasks"]:
+        if t.get("status") != "承認待ち" or t.get("assignee") == "社長" or t["key"] in running or t.get("id") in week_tasks:
+            continue
+        note = t.get("note") or ""
+        paths = []
+        if WAIT_MARK in note:
+            paths = [x.strip() for x in note.rsplit(WAIT_MARK, 1)[1].split("]")[0].split(",") if x.strip()]
+        elif latest.get(t["key"]):
+            paths = [f for f in latest[t["key"]].get("changed_files") or [] if POST_FILE_RE.match(f)]
+        states = {}
+        for f in paths:
+            try:
+                states[f] = content.parse((company.COMPANY_DIR / f).read_text(encoding="utf-8"))[0].get("status", "")
+            except Exception:
+                states[f] = "見つからない"
+        if not states or "承認待ち" in states.values():
+            continue
+        back = [Path(f).name for f, st in states.items() if st == "差し戻し"]
+        try:
+            if back:
+                await company.update_task(t["key"], status="未着手", next_action="秘書: 差し戻しの直しを部署に頼む",
+                                          append_note=f"社長が投稿を差し戻した: {'・'.join(back)}。直してから承認待ちに戻す({datetime.datetime.now():%m/%d %H:%M} 秘書が整理)")
+                changed["未着手"] += 1
+            else:
+                await company.update_task(t["key"], status="完了", next_action="なし",
+                                          append_note=f"社長が投稿を承認した({datetime.datetime.now():%m/%d %H:%M} 秘書が整理)")
+                changed["完了"] += 1
+                import progress
+                await progress.check(t["key"])
+        except Exception:
+            pass
     for t in data["tasks"]:
         if t.get("status") != "進行中" or t.get("assignee") == "社長" or t["key"] in running:
             continue
