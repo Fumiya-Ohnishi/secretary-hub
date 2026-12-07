@@ -292,6 +292,7 @@ def _run_job(job_id: str):
         before = worklog.snapshot()
     except Exception:
         before = None
+    job["waiting_before"] = _waiting_posts()  # 始める前から承認待ちだった投稿(この作業のものとして数えない)
     if job["department"] == "Codex":
         return _run_codex_job(job, before)
     advisor = _codex_before(job)
@@ -378,6 +379,17 @@ DECISION_ONLY = ("決める", "承認か差し戻し", "を確認し", "で確�
 NEEDS_PRESIDENT = ("社長の承認", "社長に確認", "社長が決め", "社長の判断", "承認待ちにする")
 
 
+def _waiting_posts() -> List[str]:
+    out = []
+    for p in (company.COMPANY_DIR / "content" / "drafts").glob("20*-*/[0-9]*.md"):
+        try:
+            if "status: 承認待ち" in p.read_text(encoding="utf-8")[:600]:
+                out.append(str(p.relative_to(company.COMPANY_DIR)))
+        except Exception:
+            pass
+    return out
+
+
 def decide_task_status(job: dict, files: List[str]) -> tuple:
     """作業が終わったタスクの状態を、秘書が決める(完了判定は秘書の仕事: 就業規則)
     - 作業が止まった(エラー・時間切れ) → 未着手(やり直しが必要)
@@ -400,8 +412,13 @@ def decide_task_status(job: dict, files: List[str]) -> tuple:
             detail = f"完了条件 {acc['passed']}/{acc['total']} 合格。未合格: " + "・".join(acc["failing"][:3])
         return "未着手", f"作業が途中で止まりました(完了条件が未合格)。{detail}。秘書が続きを再依頼(引き継ぎメモから続ける)"
     waiting = []
-    for f in files:
-        if POST_FILE_RE.match(f):
+    # 承認待ちにするのは、この作業が投稿を承認待ちにしたときだけ(2026-12-08 社長「確認する項目がないのに承認待ち」):
+    # 始める前から承認待ちだった投稿・ほかの作業や取り込みで変わった投稿は数えない。投稿を作る・点検する部署の作業だけ
+    makes_posts = (DEPT_FULL.get(job.get("department", ""), "") in CHECKED_DEPARTMENTS
+                   or job.get("department") in ("品質管理", "Codex"))
+    prior = set(job.get("waiting_before") or [])
+    for f in files if makes_posts else []:
+        if POST_FILE_RE.match(f) and f not in prior:
             try:
                 if "status: 承認待ち" in (company.COMPANY_DIR / f).read_text(encoding="utf-8")[:600]:
                     waiting.append(f)
