@@ -118,6 +118,10 @@ def prepare(job: dict) -> str:
              "- 各項目は、自分で確かめてから passes を true にし、evidence に確かめた方法と数字(例: ffprobe 1080x1920、audio_check.md の -48dB)を書く。"
              "確かめていない項目を true にしない。作った担当とは別の社員に確かめさせる",
              "- 項目の削除・説明(description・steps)の書き換えは禁止。足りない条件に気づいたら、新しい id で項目を足すのはよい",
+             "- **この作業で作らない物の項目**(例: 表づくりの作業の「動画を書き出した」)は、passes を \"対象外\" にして evidence に理由を1行書く。"
+             "今回の作業でその種類のファイル(動画・画像・投稿ファイル・note)を作っていなければ、秘書ハブが合格に数える(作っていたら数えない)",
+             "- **声の確認(voice_ok)**: voice_check が「要確認」でも、社長が耳で聞いて OK を出した(確認タスクの答え)なら、passes を \"社長の耳で確認\" にし、"
+             "evidence に確認タスクの番号(T-xxx)と答えを書く。耳の確認がまだなら、違う行を「## 社長への確認」で聞く(何度も作り直さない)",
              "- 秘書ハブは作業のあとこの一覧を確かめ、未合格の項目や書き換えがあれば、完了・承認待ちにしない(続きをもう一度頼む)",
              "", "## 引き継ぎメモ(必ず書く)",
              f"- 作業の区切りごと(1本できるごと・時間切れになりそうなとき・終わるとき)に `{rel_h}` を上書きする。"
@@ -155,8 +159,59 @@ def verify(job: dict) -> Optional[dict]:
                     tampered.append(f"{o.get('id')}(説明が書き換えられた)")
         except Exception:
             pass
-    failing = [f"{i.get('id')}: {str(i.get('description', ''))[:40]}" for i in items if i.get("passes") is not True]
+    since = _started(job)
+    failing = [f"{i.get('id')}: {str(i.get('description', ''))[:40]}" for i in items if not item_ok(i, since)]
     return {"total": len(items), "passed": len(items) - len(failing), "failing": failing, "tampered": tampered}
+
+
+# 2026-12-08: 作業に関係のない条件(表づくりに「動画を 1080×1920 で書き出した」など)で、合格できずに止まり続けていた。
+# 部署が passes を「対象外」にして理由を evidence に書き、その種類のファイルを今回の作業で作っていなければ合格に数える
+NA_KINDS = {"動画": (".mp4", ".mov", ".reel.json"), "画像": (".png", ".jpg", ".jpeg", ".webp"), "note": ("_note", "note_")}
+POST_RE = re.compile(r"content/drafts/\d{4}-\d{2}/\d+[^/]*\.md$")
+PRESIDENT_RE = re.compile(r"社長.*T-\d+|T-\d+.*社長")
+
+
+def _started(job: dict) -> float:
+    try:
+        return datetime.datetime.fromisoformat(job.get("started", "")).timestamp()
+    except Exception:
+        return 0.0
+
+
+def _made_since(kind: str, since: float) -> bool:
+    """今回の作業(since 以降)で、その種類のファイルを作った・直したか"""
+    if not since:
+        return True  # 分からないときは「作った」とみなす(対象外にしない)
+    root = company.COMPANY_DIR / "content"
+    try:
+        for f in root.rglob("*"):
+            if not f.is_file() or f.stat().st_mtime < since:
+                continue
+            rel = str(f.relative_to(company.COMPANY_DIR))
+            if kind == "投稿" and POST_RE.search(rel):
+                return True
+            if any(rel.endswith(x) or x in f.name for x in NA_KINDS.get(kind, ())):
+                return True
+    except Exception:
+        return True
+    return False
+
+
+def item_ok(i: dict, since: float = 0.0) -> bool:
+    p = i.get("passes")
+    if p is True:
+        return True
+    ev = str(i.get("evidence") or "")
+    if i.get("id") == "saved":
+        return False
+    # 声の確認: 道具は1文字でも違えば「要確認」(音声認識の聞き違いでも)。社長が耳で聞いて OK にした(確認タスクの番号を書く)なら合格(P-017 の耳の確認)
+    if i.get("id") == "voice_ok" and p == "社長の耳で確認" and PRESIDENT_RE.search(ev):
+        return True
+    if p == "対象外" and ev.strip():
+        cat = i.get("category")
+        kind = cat if cat in NA_KINDS else ("投稿" if i.get("id") in ("format", "ai_label", "qa") else None)
+        return bool(kind) and not _made_since(kind, since)
+    return False
 
 
 def preflight(job: dict, env: Dict[str, str]) -> List[str]:
