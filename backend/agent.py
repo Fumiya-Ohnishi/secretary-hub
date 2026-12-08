@@ -222,6 +222,9 @@ def _job_prompt(job: dict) -> str:
               "か `... <spec.json>`(Higgsfield の会話のリール)。終了コード 0 なら合格。「要確認」は、ちがいの行を聞いて確かめ、読み間違いなら speech を直して書き出し直す",
               f"- 効果音: 探す `python3 {HUB_ROOT / 'tools' / 'sfx' / 'find_sfx.py'} \"<英語の言葉>\" --list` → `--pick <番号> --name <名前>`(CC0 だけ・台帳に自動で記録)。"
               f"重ねる `python3 {HUB_ROOT / 'tools' / 'sfx' / 'add_sfx.py'} <元の動画> <計画.json> <書き出す動画>`。重ねたあと声の確認をやり直す",
+              f"- 秘書ハブの画面を撮る(P-123 の投稿): `node {HUB_ROOT / 'tools' / 'hub_shot' / 'hub_shot.mjs'} --tab jobs --out content/output/YYYY-WW/_work/<名前>`"
+              "(静止画。録画は `--video 8 --scroll 120`。--tab は jobs・tasks・org・calendar。撮る前に押す文字は `--click \"T-955\"`)。"
+              "メール・リンク・金額・ID は自動で伏せる。撮った物は playbooks/hub_shot.md の点検をしてから使う。画面に無い物を絵で作らない",
               f"- AI で画像を作るときは `python3 {IMAGE_TOOL} --out content/output/YYYY-WW/<名前>.png --aspect 4:5 --prompt \"...\"`"
               "(キャラクターをそろえるときは `--ref <今の絵>` を付ける)。キーは秘書ハブが渡すので、**会社のフォルダで API キーを探さない・置かない**。"
               "作った画像は data/asset_rights.md に「AI生成(OpenAI)・プロンプトの要約・日付」を記録する",
@@ -709,7 +712,8 @@ ALLOWED_TOOLS = [
     "Bash(sips -g:*)", "Bash(wc:*)", "Bash(python3 -m json.tool:*)",  # 画像の寸法を読む・字数を数える・JSON を確かめる(読むだけ。2026-11-10 社長 T-150)
     f"Bash(node {REEL_DIR}/render_reel.mjs:*)",
     f"Bash(node {REEL_DIR}/render_record_reel.mjs:*)",
-    f"Bash(node {REEL_DIR}/next_bgm.mjs:*)",  # BGM の順番(P-088)。2026-11-20 許可が無く、部署が手で記録していた
+    f"Bash(node {REEL_DIR}/next_bgm.mjs:*)",
+    f"Bash(node {HUB_ROOT / 'tools' / 'hub_shot' / 'hub_shot.mjs'}:*)",  # 秘書ハブの画面を撮る(撮影用の表示で伏せる・外は開かない・書き換えは止める。2026-12-08 社長 A)  # BGM の順番(P-088)。2026-11-20 許可が無く、部署が手で記録していた
     f"Bash(npx --yes {HF}:*)", f"Bash(npx {HF}:*)",
     "Bash(ffmpeg:*)", "Bash(ffprobe:*)",
     f"Bash(python3 {IMAGE_TOOL}:*)",  # 画像の生成(OpenAI。キーは秘書ハブの backend/.env)
