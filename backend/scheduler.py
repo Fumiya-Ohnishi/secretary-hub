@@ -321,6 +321,9 @@ def _tools_missing(title: str, instruction: str) -> bool:
 
 
 TREE_MAX_RUNNING = 3  # 親タスクの木から自動で頼む作業は、同時に3つまで(クレジットの使いすぎを防ぐ)
+# 期限が今日か過ぎている子は、3つが埋まっていても、あと2つまで先に頼む(2026-12-08 社長「締め切りが近いものを先に回す仕組みを作って」。
+# T-980 = 今日の投稿の書き直しが、期限の先の作業で枠が埋まって待たされていた)。cands は期限の早い順なので、急ぐものから枠を使う
+URGENT_EXTRA = 2
 
 
 async def _advance_trees(tasks: List[dict], running_keys: set, today: datetime.date) -> List[dict]:
@@ -356,8 +359,13 @@ async def _advance_trees(tasks: List[dict], running_keys: set, today: datetime.d
             cands.append((None, [t], t))
     cands.sort(key=lambda c: ((c[2].get("due") or "9999")[:10], c[2].get("id") or ""))
     started = []
+    today_s = today.isoformat()
     for parent, kids, t in cands:
-        if busy >= TREE_MAX_RUNNING:
+        due0 = (t.get("due") or "")[:10]
+        urgent = bool(due0) and due0 <= today_s  # 期限が今日か過ぎている(2026-12-08 社長「締め切りが近いものを先に回す仕組み」)
+        if busy >= TREE_MAX_RUNNING + (URGENT_EXTRA if urgent else 0):
+            if urgent:
+                continue  # 急ぐ枠も埋まっていたら、次の見回りで(期限の遅いものは待つ)
             break
         if (t.get("note") or "").count("作業が途中で止まりました") >= 2 or t.get("assignee") not in agent.DEPT_FULL:  # 秘書室の仕事も頼む(これまで親ごと止まっていた)
             continue
