@@ -53,7 +53,7 @@ def overview(account: str = "") -> Dict:
     """マガジンごとの記事の数と、社長がすること。account を渡すとそのアカウントだけ"""
     import content
     posts = []
-    for w in content.list_weeks():
+    for w in content.list_weeks(all_weeks=True):
         try:
             posts += [p for p in content.get_week(w["week"])["posts"] if p.get("platform") == "note"]
         except Exception:

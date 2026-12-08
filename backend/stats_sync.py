@@ -93,7 +93,7 @@ def _content_ids(platform: str, account: str) -> Dict[str, List[str]]:
     out: Dict[str, List[str]] = {}
     import re
     try:
-        for p in content.all_posts():
+        for p in content.all_posts(all_weeks=True):
             if (p.get("account") or "main") != account:
                 continue
             if p.get("platform") == platform and p.get("posted"):
