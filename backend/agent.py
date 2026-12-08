@@ -244,7 +244,7 @@ def _job_prompt(job: dict) -> str:
               "件名は何についての判断かが社長に件名だけで分かる1行にする(点数・社内の略語・記号だけの件名は書かない)。"
               "秘書ハブがこれを読んで、社長の「確認待ち」タスクにする。"
               "**社長に本当に選んでもらうことがあるときだけ**書く。無いときは節ごと書かない(「なし」「特にありません」とも書かない。"
-              "本文にも「社長への確認はありません」などと書かない)。部署で決められることは部署で決め、報告に「〜にしました」と書く\n" + president_asks.FORMAT_HELP,
+              "本文にも「社長への確認はありません」などと書かない)。部署で決められることは部署で決め、報告に「〜にしました」と書く。ただし投稿を出さない・枠を空ける・本数を減らす・日時をずらす・期限を変えるは部署で決められない(必ず社長への確認。秘書ハブが作業のあとに点検し、勝手に決めた跡があれば社長の確認にする)\n" + president_asks.FORMAT_HELP,
               "- **勝手に決めない(2026-12-08 社長・P-140)**: 期日・投稿時刻・本数・媒体の日を空ける・出す/出さないなど、決まりや指示に書いていないことを想像で決めない。"
               "分からない・不明なことは「## 社長への確認」に出し、答えが出るまでその部分は進めない(決まりや指示どおりに進めるだけの所は進める)",
               "- **社員(サブエージェント)の仕事は終わるまで待つ(2026-12-08 映像の作業が2回止まった件)**: 社員に頼むときは裏で走らせない"
@@ -292,6 +292,22 @@ def _publish_worklog(job: dict, before: Optional[dict]):
             job["output"] = (job.get("output") or "") + f"\n\n— 作業ログ: {r.get('url') or ''} {r.get('local') or ''}".rstrip()
     except Exception as e:
         job["worklog"] = {"error": str(e)[:200]}
+
+
+def _guard_decisions(job: dict, before: Optional[dict]):
+    """部署が勝手に「出さない・減らす・空ける・ずらす」を決めていたら、社長の確認にする(2026-12-08 社長)"""
+    try:
+        import decision_guard
+        import worklog
+        deleted = [p for p in (before or {}) if p not in worklog.snapshot()] if before else []
+        made = asyncio.run(decision_guard.check(job, deleted))
+    except Exception as e:
+        print("勝手に決めていないかの点検でエラー:", e)
+        return
+    if made:
+        job["asked_tasks"] = (job.get("asked_tasks") or []) + [t.get("id") for t in made]
+        job["output"] = (job.get("output") or "") + "\n\n— 部署が社長に聞かずに投稿を出さない・減らす・ずらすと書いていたので、社長の確認にしました:\n" + \
+            "\n".join(f"- {t.get('id')} {t.get('title')}" for t in made)
 
 
 def _record_president_asks(job: dict):
@@ -433,6 +449,7 @@ def _run_job(job_id: str):
     job["finished"] = datetime.datetime.now().isoformat(timespec="seconds")
     _publish_worklog(job, before)
     _record_president_asks(job)
+    _guard_decisions(job, before)
     _record_handoffs(job)
     _save_jobs()
     key = job.get("task_key") or ""
