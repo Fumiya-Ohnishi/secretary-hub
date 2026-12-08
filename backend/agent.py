@@ -242,6 +242,7 @@ def _job_prompt(job: dict) -> str:
               "秘書ハブがこれを読んで、社長の「確認待ち」タスクにする。"
               "**社長に本当に選んでもらうことがあるときだけ**書く。無いときは節ごと書かない(「なし」「特にありません」とも書かない。"
               "本文にも「社長への確認はありません」などと書かない)。部署で決められることは部署で決め、報告に「〜にしました」と書く\n" + president_asks.FORMAT_HELP,
+              __import__("handoffs").PROMPT,
               "- 最後に、誰が何をして、どのファイルに保存したか、チェックの結果を日本語で3行以内でまとめる"]
     return "\n".join(lines)
 
@@ -287,6 +288,20 @@ def _record_president_asks(job: dict):
             scheduler.notify("社長の確認待ちが増えました", "、".join(t.get("title", "") for t in made)[:200], "info")
         except Exception:
             pass
+
+
+def _record_handoffs(job: dict):
+    """作業報告の「他の部署への依頼」を、同じ親の下の子タスクにする(2026-12-08 材料の依頼が起票されず、T-959 を4回頼み直していた)"""
+    try:
+        import handoffs
+        made = asyncio.run(handoffs.from_job(job))
+    except Exception as e:
+        job["output"] = (job.get("output") or "") + f"\n\n(他の部署への依頼をタスクにできませんでした: {str(e)[:120]})"
+        return
+    if made:
+        job["handoff_tasks"] = [{"id": t.get("id"), "key": t.get("key"), "dept": t.get("dept")} for t in made]
+        job["output"] = (job.get("output") or "") + "\n\n— 他の部署への依頼をタスクにしました:\n" + "\n".join(
+            f"- {t.get('id')} {DEPT_FULL.get(t.get('dept'), t.get('dept'))}: {t.get('title')}" for t in made)
 
 
 def _run_job(job_id: str):
@@ -339,6 +354,7 @@ def _run_job(job_id: str):
     job["finished"] = datetime.datetime.now().isoformat(timespec="seconds")
     _publish_worklog(job, before)
     _record_president_asks(job)
+    _record_handoffs(job)
     _save_jobs()
     key = job.get("task_key") or ""
     if key == "routine:main_next_week" and job["status"] == "done":  # 枠ができたら、承認待ちまで仕上げる工程を起票する(2026-12-07 社長)
@@ -353,6 +369,12 @@ def _run_job(job_id: str):
         try:
             async def finish():
                 status, note = decide_task_status(job, job.get("changed_files") or [])
+                own = [t["id"] for t in job.get("handoff_tasks") or [] if t.get("dept") == job.get("department")]
+                if status == "未着手" and own and "完了条件が未合格" in note:
+                    # 材料待ちの残りを自分の部署あての子タスクに切り出した工程は、出来た分で完了にして次の工程へ進める
+                    others = [t["id"] for t in job["handoff_tasks"] if t.get("dept") != job.get("department")]
+                    status, note = "完了", (f"出来た分で完了(秘書が判定)。材料待ちの残りは {'・'.join(own)} に切り出した"
+                                            + (f"(材料は {'・'.join(others)})" if others else ""))
                 cur = {}
                 try:  # 社長が承認済みにしたタスクの続きの作業なら、承認を取り直さず完了にする
                     cur = await company.find_task(key)
