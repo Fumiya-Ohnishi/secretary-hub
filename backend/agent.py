@@ -415,42 +415,7 @@ def _run_job(job_id: str):
     if key and not key.startswith(("meeting:", "routine:")):
         try:
             async def finish():
-                status, note = decide_task_status(job, job.get("changed_files") or [])
-                if status == "未着手" and "完了条件が未合格" in note and job.get("asked_tasks"):
-                    # 社長に確認を出して答えを待つ間は「止まった」に数えない・頼み直さない(2026-12-08 社長 A)。
-                    # 答えが出ると「続き」の子タスクで部署が進め、子が全部終われば秘書が締めくくる
-                    status, note = "進行中", (f"社長の答え待ち({'・'.join(str(i) for i in job['asked_tasks'])})。"
-                                              "答えが出たら続きを頼む(止まったには数えない)")
-                if status == "未着手" and "完了条件が未合格" in note and not job.get("asked_tasks"):
-                    # 前の作業で出した社長への確認がまだ開いている(答え待ち)なら、それも「止まった」に数えない(2026-12-08。
-                    # T-960 が T-1007 の答え待ちのまま2回止まった扱いになり、次の工程へ進めなくなった)
-                    try:
-                        me = key.replace("-", "")
-                        waiting = [t["id"] for t in await company.list_tasks()
-                                   if me in (t.get("parent") or []) and t.get("status") == "確認待ち"]
-                        if waiting:
-                            status, note = "進行中", (f"社長の答え待ち({'・'.join(waiting)})。"
-                                                      "答えが出たら続きを頼む(止まったには数えない)")
-                    except Exception:
-                        pass
-                own = [t["id"] for t in job.get("handoff_tasks") or [] if t.get("dept") == job.get("department")]
-                if status == "未着手" and own and "完了条件が未合格" in note:
-                    # 材料待ちの残りを自分の部署あての子タスクに切り出した工程は、出来た分で完了にして次の工程へ進める
-                    others = [t["id"] for t in job["handoff_tasks"] if t.get("dept") != job.get("department")]
-                    status, note = "完了", (f"出来た分で完了(秘書が判定)。材料待ちの残りは {'・'.join(own)} に切り出した"
-                                            + (f"(材料は {'・'.join(others)})" if others else ""))
-                cur = {}
-                try:  # 社長が承認済みにしたタスクの続きの作業なら、承認を取り直さず完了にする
-                    cur = await company.find_task(key)
-                    if cur.get("status") == "承認済み" and status == "承認待ち":
-                        status, note = "完了", "承認済みの続きの作業が完了(秘書が完了と判定)"
-                except Exception:
-                    pass
-                try:  # 子のタスクが残っている親は、この作業が終わっても締めない(2026-11-15 社長「親が終わっていないのに完了報告」)
-                    if status == "完了" and (cur.get("children_open") or 0) > 0:
-                        status, note = "進行中", f"この作業は終わり。子のタスクが残り{cur['children_open']}件(全部終わったら秘書が締めくくる)"
-                except Exception:
-                    pass
+                status, note, cur = await settle_status(job, key)
                 await company.update_task(key, status=status, append_note=f"{note}({job['finished'][5:16]})")
                 if status == "未着手" and "作業が途中で止まりました" in note:
                     # 2回止まったらその場で社長に知らせる(就業規則。これまでは朝の定時チェックまで知らせず、黙って止まっていた。2026-12-08 社長「また止まって何も報告なく落ちていた」)
@@ -461,6 +426,11 @@ def _run_job(job_id: str):
                                              f"{job.get('department')}部の作業が2回続けて途中で止まり、自動の頼み直しをやめました。{note[:200]}", "warn")
                     except Exception as e:
                         print("止まったことを知らせられませんでした:", e)
+                if status in ("完了", "承認待ち") and (job.get("title") or "").startswith("続き:"):
+                    try:  # 社長の答えの続きで仕上がったら、元の作業(止まった扱いの未着手のまま残っていた)を締めくくり待ちにする
+                        await close_source_of_continuation(cur)
+                    except Exception as e:
+                        print("続きの元の作業を締められませんでした:", e)
                 if status in ("完了", "承認待ち"):
                     try:  # 同じ作業の「(再開)」などの別の回が開いたままにならないよう閉じる(2026-12-08 社長 A)
                         import stale_tasks
@@ -497,6 +467,57 @@ def _waiting_posts() -> List[str]:
         except Exception:
             pass
     return out
+
+
+CONT_PREFIX = "続き:"
+
+
+async def settle_status(job: dict, key: str, tasks: Optional[List[dict]] = None) -> tuple:
+    """作業のあとのタスクの状態を決める(作業の終わり finish と、見回りの tidy_tasks の両方がこれを使う。
+    2026-12-08 社長 A「タスクの流れが途切れる」: 見回りが答え待ちの判定を知らずに「止まった」に上書きしていた)。(状態, 備考, 今のタスク) を返す"""
+    status, note = decide_task_status(job, job.get("changed_files") or [])
+    if tasks is None:
+        try:
+            tasks = await company.list_tasks()
+        except Exception:
+            tasks = []
+    me = key.replace("-", "")
+    cur = next((t for t in tasks if t["key"] == me), {})
+    kids = [t for t in tasks if me in (t.get("parent") or [])]
+    stopped = status == "未着手" and "作業が途中で止まりました" in note
+    if stopped and "完了条件が未合格" in note:
+        # 社長に確認を出して答えを待つ間(この作業で出した・前の作業で出してまだ開いている)は「止まった」に数えない・頼み直さない
+        asked = [str(i) for i in job.get("asked_tasks") or []] or [t.get("id") or t["key"] for t in kids if t.get("status") == "確認待ち"]
+        if asked:
+            status, note = "進行中", f"社長の答え待ち({'・'.join(asked)})。答えが出たら続きを頼む(止まったには数えない)"
+            stopped = False
+    if stopped:
+        # 社長の答えの続きがもう動いている・終わったなら、元の作業は止まったのではない(続きに任せる)
+        cont = [t for t in kids if (t.get("title") or "").startswith(CONT_PREFIX)]
+        if cont:
+            status, note = "進行中", f"社長の答えの続き({'・'.join(t.get('id') or t['key'] for t in cont)})に任せた(止まったには数えない)"
+            stopped = False
+    own = [t["id"] for t in job.get("handoff_tasks") or [] if t.get("dept") == job.get("department")]
+    if status == "未着手" and own and "完了条件が未合格" in note:
+        # 材料待ちの残りを自分の部署あての子タスクに切り出した工程は、出来た分で完了にして次の工程へ進める
+        others = [t["id"] for t in job["handoff_tasks"] if t.get("dept") != job.get("department")]
+        status, note = "完了", (f"出来た分で完了(秘書が判定)。材料待ちの残りは {'・'.join(own)} に切り出した"
+                                + (f"(材料は {'・'.join(others)})" if others else ""))
+    if cur.get("status") == "承認済み" and status == "承認待ち":  # 社長が承認済みにしたタスクの続きなら、承認を取り直さない
+        status, note = "完了", "承認済みの続きの作業が完了(秘書が完了と判定)"
+    if status == "完了" and (cur.get("children_open") or 0) > 0:  # 子が残っている親は締めない
+        status, note = "進行中", f"この作業は終わり。子のタスクが残り{cur['children_open']}件(全部終わったら秘書が締めくくる)"
+    return status, note, cur
+
+
+async def close_source_of_continuation(cont: dict):
+    """「続き:」の作業が仕上がったら、元の作業(親)が未着手(止まった扱い)のまま残らないよう進行中に戻す。
+    下の子が全部終わっていれば progress.check が完了にする(2026-12-08 T-1030 が T-1038 で仕上がったのに未着手で残った)"""
+    for pk in cont.get("parent") or []:
+        src = await company.find_task(pk)
+        if src.get("status") == "未着手" and src.get("assignee") != "社長":
+            await company.update_task(pk, status="進行中", next_action="秘書: 続きで仕上がったので締めくくる",
+                                      append_note=f"社長の答えの続き({cont.get('id') or cont.get('key', '')})で仕上がった")
 
 
 def decide_task_status(job: dict, files: List[str]) -> tuple:
@@ -623,7 +644,9 @@ async def tidy_tasks() -> dict:
         note = (t.get("title") or "") + " " + (t.get("note") or "")  # 控えファイルではメモが件名の後ろに付く
         j = latest.get(t["key"])
         if j and j.get("status") in ("done", "error"):
-            status, why = decide_task_status(j, j.get("changed_files") or [])
+            status, why, _ = await settle_status(j, t["key"], data["tasks"])
+            if status == "進行中":
+                continue  # 答え待ち・続きに任せた・子が残っている(作業の終わりで決めたまま。上書きしない)
         elif "作業完了(" in note or "作業エラー(" in note:
             last_ok, last_ng = note.rfind("作業完了("), note.rfind("作業エラー(")
             if last_ng > last_ok:
