@@ -247,6 +247,9 @@ def _job_prompt(job: dict) -> str:
               "本文にも「社長への確認はありません」などと書かない)。部署で決められることは部署で決め、報告に「〜にしました」と書く\n" + president_asks.FORMAT_HELP,
               "- **勝手に決めない(2026-12-08 社長・P-140)**: 期日・投稿時刻・本数・媒体の日を空ける・出す/出さないなど、決まりや指示に書いていないことを想像で決めない。"
               "分からない・不明なことは「## 社長への確認」に出し、答えが出るまでその部分は進めない(決まりや指示どおりに進めるだけの所は進める)",
+              "- **社員(サブエージェント)の仕事は終わるまで待つ(2026-12-08 映像の作業が2回止まった件)**: 社員に頼むときは裏で走らせない"
+              "(run_in_background を使わない)。「報告を待ちます」と言って作業を終えると、社員の作業も一緒に打ち切られる。"
+              "社員の報告を受けて、完了条件を確かめてから作業を終える",
               __import__("handoffs").PROMPT,
               "- 最後に、誰が何をして、どのファイルに保存したか、チェックの結果を3行以内でまとめる。**まとめ・報告は必ず日本語で書く(英語で書かない。社長が読む。ファイル名・コマンドはそのままでよい)**"]
     return "\n".join(lines)
@@ -449,6 +452,15 @@ def _run_job(job_id: str):
                 except Exception:
                     pass
                 await company.update_task(key, status=status, append_note=f"{note}({job['finished'][5:16]})")
+                if status == "未着手" and "作業が途中で止まりました" in note:
+                    # 2回止まったらその場で社長に知らせる(就業規則。これまでは朝の定時チェックまで知らせず、黙って止まっていた。2026-12-08 社長「また止まって何も報告なく落ちていた」)
+                    try:
+                        if (cur.get("note") or "").count("作業が途中で止まりました") >= 1:
+                            import scheduler
+                            scheduler.notify(f"作業が2回止まりました: {(cur.get('title') or job.get('title') or '')[:50]}",
+                                             f"{job.get('department')}部の作業が2回続けて途中で止まり、自動の頼み直しをやめました。{note[:200]}", "warn")
+                    except Exception as e:
+                        print("止まったことを知らせられませんでした:", e)
                 if status in ("完了", "承認待ち"):
                     try:  # 同じ作業の「(再開)」などの別の回が開いたままにならないよう閉じる(2026-12-08 社長 A)
                         import stale_tasks
@@ -801,6 +813,8 @@ def _job_env() -> dict:
     if probe.exists():
         paths.insert(0, str(probe.parent)); env["HYPERFRAMES_FFPROBE_PATH"] = str(probe)
     env["PATH"] = ":".join(paths + [env.get("PATH", "")])
+    # 部署の作業(claude -p)は社員に裏で仕事を渡すと、本体が先に終わって社員ごと打ち切られる(2026-12-08 映像が2回止まった)。裏で走らせる仕組みを切る
+    env["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] = "1"
     env.update(HYPERFRAMES_NO_TELEMETRY="1", HYPERFRAMES_NO_UPDATE_CHECK="1", HUB_URL=os.getenv("HUB_URL", "http://127.0.0.1:8000"))
     # 部署の作業は Claude Code にログインしているプラン(Pro / Max)の枠で動かす。
     # API キーを渡すと Claude Code はそちらを優先し、API の残高から払われてしまうため外す(.env の JOBS_USE_API_KEY=1 で従来どおり)
