@@ -338,12 +338,32 @@ async def _advance_trees(tasks: List[dict], running_keys: set, today: datetime.d
     # 2026-12-08 社長「期限が切れているのに着手されていない。間に合うようにスケジューリングしていない」:
     # 親ごとに先頭の子を1つずつ候補にし、親のない部署のタスクも候補に入れて、期限の早い順(期限切れが先)に空いた枠へ頼む
     cands = []
+    recent = (today - datetime.timedelta(days=14)).isoformat()
     for parent in tasks:
-        if not parent.get("children") or parent.get("status") in ("完了", "承認済み") or parent["key"] in in_plan:
+        if not parent.get("children") or parent.get("status") == "承認済み" or (parent["key"] in in_plan and parent["key"] in running_keys):
             continue
+        pdue = (parent.get("due") or "")[:10]
+        # 期限の無い子(社長の答えの「続き:」など)は親の期限で並べる(2026-12-08 T-1002 が期限なしで後回しになっていた)
+        eff = lambda t: ((t.get("due") or "")[:10] or pdue or "9999")
         kids = [by_key[k] for k in parent["children"] if k in by_key and k not in in_plan]
+        if parent.get("status") == "完了" or parent["key"] in in_plan:
+            # 2026-12-08 社長「下書きのまま残っている」: 親(逆算プランの工程・先に完了になった親)の下に残った子が
+            # 誰にも頼まれず止まっていた(T-1002・T-1013・T-1016 など)。最近の期限の子が残っていれば頼む。
+            # 完了になっていた親は進行中に戻す(子の残りが0になったら progress が締めくくる)
+            kids = [k for k in kids if k["status"] not in DONE and eff(k) != "9999" and eff(k) >= recent]
+            if not kids:
+                continue
+            if parent.get("status") == "完了":
+                try:
+                    await company.update_task(parent["key"], status="進行中", next_action="秘書: 残った子を期限の順に頼む",
+                                              append_note=f"{today:%m/%d} 子が残っていたので完了から進行中に戻した")
+                    parent["status"] = "進行中"
+                except Exception as e:
+                    print("親を進行中に戻せませんでした:", e)
+        for k in kids:
+            k["_due"] = eff(k)
         # 同じ期限なら品質管理は最後(前の工程が要る)。番号の無い子が番号のある子より先に来ないようにする
-        kids.sort(key=lambda t: ((t.get("due") or "9999")[:10], t.get("assignee") == "品質管理", not t.get("id"), t.get("id") or ""))
+        kids.sort(key=lambda t: (t["_due"], t.get("assignee") == "品質管理", not t.get("id"), t.get("id") or ""))
         # 2026-12-08 社長 A: 部署の違う子は2つまで同時に進める(リールの映像と表紙を同時に)。
         # 品質管理(前の工程が全部要る)と、「先に終わっていてほしいもの」がある子は、前の子が終わるまで待つ
         depts, picked = [], 0
@@ -386,11 +406,12 @@ async def _advance_trees(tasks: List[dict], running_keys: set, today: datetime.d
                 and (t.get("due") or "")[:4].isdigit() and not (t.get("title") or "").startswith("【")
                 and (t.get("due") or "")[:10] >= (today - datetime.timedelta(days=14)).isoformat()):  # 古いもの(2週間より前の期限)は見直しが要るので頼まない
             cands.append((None, [t], t))
-    cands.sort(key=lambda c: ((c[2].get("due") or "9999")[:10], c[2].get("id") or ""))
+    cands.sort(key=lambda c: ((c[2].get("_due") or c[2].get("due") or "9999")[:10], c[2].get("id") or ""))
     started = []
     today_s = today.isoformat()
     for parent, kids, t in cands:
-        due0 = (t.get("due") or "")[:10]
+        due0 = (t.get("_due") or t.get("due") or "")[:10]
+        due0 = "" if due0 == "9999" else due0
         urgent = bool(due0) and due0 <= today_s  # 期限が今日か過ぎている(2026-12-08 社長「締め切りが近いものを先に回す仕組み」)
         if busy >= TREE_MAX_RUNNING + (URGENT_EXTRA if urgent else 0):
             if urgent:
@@ -398,7 +419,7 @@ async def _advance_trees(tasks: List[dict], running_keys: set, today: datetime.d
             break
         if (t.get("note") or "").count("作業が途中で止まりました") >= 2 or t.get("assignee") not in agent.DEPT_FULL:  # 秘書室の仕事も頼む(これまで親ごと止まっていた)
             continue
-        due = (t.get("due") or "")[:10]
+        due = due0
         if due and datetime.date.fromisoformat(due) > today + datetime.timedelta(days=LOOKAHEAD_DAYS):
             continue
         pid, ptitle = (parent or {}).get("id", ""), (parent or {}).get("title", "")
