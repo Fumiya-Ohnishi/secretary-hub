@@ -46,8 +46,11 @@ ROUTINES = [
                     "Instagram は秘書ハブが今朝 Meta 公式の仕組みで取った数字が strategy/research/accounts/_api/<ユーザー名>.json にある(あれば正として使い、フォロワー数は書き直さなくてよい。反応上位の投稿の型を見る)。"
                     "無いものは公開ページで見える範囲で。"
                     "この1週間のカルーセル・リールの型(フック・構成・デザイン)、伸びた投稿。1アカウントにつき strategy/research/accounts/_updates/YYYY-MM-DD_<アカウント>.json を書く"
-                    "(キーは url, account, platform, followers, posts, checked, rating, patterns, adopt, memo, source。見えない数字は空にする)。"
-                    "調べる中で新しく見つけた良いアカウントは found_by=秘書 で同じ形で足す(最大3件)。"
+                    "(キーは url, account, platform, followers, posts, checked, rating, patterns, adopt, memo, source, last_post, target。見えない数字は空にする。"
+                    "last_post は最後の投稿の日付 YYYY-MM-DD(必ず確かめて書く。14日を過ぎていれば秘書ハブが監視を外す。2026-12-08 社長「動いてないアカウントは見る必要がない」)。"
+                    "target はどちらのアカウントの参考か: main=セナ(会社員のAI活用)・sub=段取りおばけ(暮らし・家事・複業・デザインと動画の作り方・育児の段取り))。"
+                    "新しいアカウントは、strategy/research/muse/ の最新(社長が Muse に聞いた、Muse のベンチマークのアカウント)と調べる中で見つけたものから、"
+                    "直近1週間に投稿があり型を学べるものを found_by=秘書 で同じ形で足す(セナ・段取りおばけそれぞれ最大5件。段取りおばけの参考がまだ少ないので優先)。"
                     "(4) 当社への示唆: 来週試す企画案3つと、避けること1つ。監視アカウントとの差と改善点を1つ以上入れる。"
                     "結果は strategy/research/YYYY-MM-DD_週次リサーチ.md に保存し、企画編集部が月曜の企画で読めるようにする。" + RESEARCH_RULES},
     {"id": "meeting_planning", "weekday": 0, "time": "10:30", "department": "秘書", "title": "企画会議(週次)", "meeting": "planning"},
