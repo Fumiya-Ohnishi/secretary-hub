@@ -120,7 +120,23 @@ def clear_caches():
     _copy_index.clear()
 
 
-def _post(path: Path) -> dict:
+def fill_exists(post: dict) -> dict:
+    """画像・動画がドライブにあるかを確かめて書き込む。画面で開く投稿だけに使う
+    (2026-12-09 社長「対象の週のどのアカウントかで見たら取得する画像減ることない？」。一覧や裏の作業ではドライブを見に行かない)"""
+    for m in (post.get("media") or []) + (post.get("media_other") or []):
+        m["exists"] = _exists(m["path"])
+    if post.get("cover"):
+        post["cover"]["exists"] = _exists(post["cover"]["path"])
+    return post
+
+
+def _post(path: Path, check: bool = False) -> dict:
+    """投稿ファイルを読む。check=True のときだけ、画像・動画がドライブにあるかも確かめる"""
+    post = _post_cached(path)
+    return fill_exists(post) if check else post
+
+
+def _post_cached(path: Path) -> dict:
     try:
         st = path.stat()
         key = str(path)
@@ -264,8 +280,8 @@ def _media(meta: Dict[str, str], assets: List[str]) -> Tuple[List[dict], Optiona
         n += 1
         label = f"{n}枚目" if fmt == "carousel" else "動画" if kind == "video" else f"素材{n}"
         items.append({"path": a, "name": Path(a).name, "kind": kind, "label": label,
-                      "is_cover": a == cover_path, "exists": _exists(a)})
-    cover = {"path": cover_path, "name": Path(cover_path).name, "exists": _exists(cover_path),
+                      "is_cover": a == cover_path, "exists": None})
+    cover = {"path": cover_path, "name": Path(cover_path).name, "exists": None,
              "how": "1枚目として投稿(一覧に出るのはこの1枚)" if fmt == "carousel" else
                     "投稿画面の「カバーを編集」→「カメラロールから追加」で選ぶ" if fmt == "reel" else ""} if cover_path else None
     return items, cover, cover_note
@@ -321,7 +337,8 @@ def list_weeks(all_weeks: bool = False) -> List[dict]:
     return weeks
 
 
-def get_week(week: str) -> dict:
+def get_week(week: str, account: Optional[str] = None, platform: Optional[str] = None) -> dict:
+    """1週の投稿。画像・動画がドライブにあるかを確かめるのは、画面で見ているアカウント・媒体の投稿だけ"""
     if not WEEK_RE.match(week):
         raise ValueError("週は YYYY-WW の形で指定してください")
     wd = drafts_dir() / week
@@ -329,7 +346,14 @@ def get_week(week: str) -> dict:
         raise KeyError(f"{week} の投稿セットはまだありません")
     meta, body = parse((wd / "_week.md").read_text()) if (wd / "_week.md").exists() else ({}, "")
     return {"week": week, "theme": meta.get("theme", ""), "task": meta.get("task", ""), "summary": body.strip(),
-            "posts": [_post(p) for p in sorted(wd.glob("[0-9]*.md"))]}
+            "posts": [_week_post(p, account, platform) for p in sorted(wd.glob("[0-9]*.md"))]}
+
+
+def _week_post(path: Path, account: Optional[str], platform: Optional[str]) -> dict:
+    post = _post(path)
+    if (not account or post["account"] == account) and (not platform or post["platform"] == platform):
+        fill_exists(post)
+    return post
 
 
 MEDIA_EXT = {".png", ".jpg", ".jpeg", ".mp4", ".mov", ".webp", ".gif", ".mp3", ".wav"}
@@ -362,11 +386,17 @@ def _media_dir_raw() -> Optional[Path]:
 ARCHIVE_DIRS = ("brand/samples", "brand/options", "brand/icons", "brand/prototypes")
 
 
-def _copy_tree(src_root: Path, dst_root: Path, mapper=None) -> int:
+def _copy_tree(src_root: Path, dst_root: Path, mapper=None, from_week: str = "") -> int:
+    """from_week を渡すと、その週から先の週フォルダだけを見る(古い週のドライブを毎回確かめない)"""
     n = 0
     if not src_root.is_dir():
         return 0
-    for src in src_root.rglob("*"):
+    if from_week:
+        tops = [d for d in src_root.iterdir() if not (d.is_dir() and WEEK_RE.match(d.name) and d.name < from_week)]
+        files = (f for t in tops for f in ([t] if t.is_file() else t.rglob("*")))
+    else:
+        files = src_root.rglob("*")
+    for src in files:
         if src.is_file() and src.suffix.lower() in MEDIA_EXT:
             rel = src.relative_to(src_root)
             dst = dst_root / (mapper(str(rel)) if mapper else rel)
@@ -384,7 +414,8 @@ def tidy_drive_weeks() -> int:
     n = 0
     if not md or not md.is_dir():
         return 0
-    for wk in sorted(d for d in md.iterdir() if d.is_dir() and WEEK_RE.match(d.name)):
+    start = recent_from_week()  # 先月から先の週だけ(古い週は整理済み)
+    for wk in sorted(d for d in md.iterdir() if d.is_dir() and WEEK_RE.match(d.name) and d.name >= start):
         for item in list(wk.iterdir()):
             if item.name in (POST_DIR_NAME, RAW_DIR_NAME) or item.name.startswith("."):
                 continue
@@ -417,7 +448,7 @@ def sync_media() -> int:
     dst_root = media_dir()
     if not dst_root:
         return 0
-    n = _copy_tree(company.COMPANY_DIR / "content" / "output", dst_root, drive_rel)
+    n = _copy_tree(company.COMPANY_DIR / "content" / "output", dst_root, drive_rel, recent_from_week())
     for rel in ARCHIVE_DIRS:
         n += _copy_tree(company.COMPANY_DIR / rel, dst_root.parent / "ブランド資料" / rel.split("/", 1)[1])
     return n
@@ -897,7 +928,7 @@ def _set_status(rel: str, status: str, comment: str = "") -> dict:
     if status == "差し戻し":
         body = body.rstrip() + f"\n\n## 社長コメント\n- {today}: {comment or '(理由なし)'}\n"
     path.write_text(dump(meta, body))
-    return _post(path)
+    return _post(path, check=True)
 
 
 async def decide(rel: str, decision: str, comment: str = "") -> dict:
@@ -970,7 +1001,7 @@ def all_posts(all_weeks: bool = False) -> List[dict]:
 
 def to_post() -> List[dict]:
     """承認済みでまだ投稿していないもの(予定日の早い順)"""
-    posts = [p for p in all_posts() if p["status"] == "承認済み"]
+    posts = [fill_exists(p) for p in all_posts() if p["status"] == "承認済み"]
     return sorted(posts, key=lambda p: (p["scheduled"] or "9999"))
 
 
@@ -1017,7 +1048,7 @@ def guard_reels(files: Optional[List[str]] = None) -> List[dict]:
             path = company.COMPANY_DIR / rel
             if not path.is_file() or "status: 承認待ち" not in path.read_text(encoding="utf-8")[:600]:
                 continue
-            post = _post(path)
+            post = _post(path, check=True)
             if (post["scheduled"] or "")[:10] < REEL_GUARD_FROM:
                 continue
             why = reel_video_problem(post)

@@ -440,9 +440,10 @@ export default function Content({ week, setWeek, onChanged, notify, onSay, platf
     // 開いたときは今週を選ぶ(先の週は企画会議で枠だけ先にできることがある。2026-12-08 社長 A)
     if (!week && r.weeks.length) setWeek((r.weeks.find((w) => w.week <= (r.current || "")) || r.weeks[0]).week);
   }).catch((e) => notify(e.message, "error"));
-  const loadWeek = () => week && getContentWeek(week).then(setData).catch(() => setData(null));
+  // 画像がドライブにあるかは、見ているアカウント・媒体の投稿だけ確かめてもらう(2026-12-09 社長)
+  const loadWeek = () => week && getContentWeek(week, account, platform).then(setData).catch(() => setData(null));
   useEffect(() => { loadWeeks(); }, []);
-  useEffect(() => { setOpen(null); loadWeek(); }, [week]);
+  useEffect(() => { setOpen(null); loadWeek(); }, [week, account, platform]);
   const changed = () => { loadWeek(); loadWeeks(); onChanged(); };
   // 別アカウントで、選んでいる週にそのアカウントの投稿が無ければ、投稿のある一番新しい週に移る
   useEffect(() => {

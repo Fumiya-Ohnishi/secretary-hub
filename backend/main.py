@@ -544,9 +544,9 @@ def content_weeks():
 
 
 @app.get("/api/content/weeks/{week}")
-def content_week(week: str):
+def content_week(week: str, account: Optional[str] = None, platform: Optional[str] = None):
     try:
-        return content.get_week(week)
+        return content.get_week(week, account or None, platform or None)
     except (KeyError, ValueError) as e:
         return err(e, 404)
 
@@ -587,7 +587,14 @@ def content_to_post():
 
 @app.get("/api/content/posts")
 def content_all_posts():
-    return {"posts": content.all_posts()}
+    # 画像・動画がドライブにあるかは、「今日」の画面に出る投稿(今日の予定・遅れている承認済み)だけ確かめる
+    today = datetime.date.today().isoformat()
+    posts = content.all_posts()
+    for p in posts:
+        day = (p.get("scheduled") or "")[:10]
+        if day == today or (p["status"] == "承認済み" and day and day < today):
+            content.fill_exists(p)
+    return {"posts": posts}
 
 
 @app.post("/api/content/schedule")
