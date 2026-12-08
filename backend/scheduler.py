@@ -324,6 +324,7 @@ TREE_MAX_RUNNING = 3  # 親タスクの木から自動で頼む作業は、同�
 # 期限が今日か過ぎている子は、3つが埋まっていても、あと2つまで先に頼む(2026-12-08 社長「締め切りが近いものを先に回す仕組みを作って」。
 # T-980 = 今日の投稿の書き直しが、期限の先の作業で枠が埋まって待たされていた)。cands は期限の早い順なので、急ぐものから枠を使う
 URGENT_EXTRA = 2
+PARALLEL_KIDS = 2  # 1つの親で同時に進める子の数(部署が違うときだけ。2026-12-08 社長 A)
 
 
 async def _advance_trees(tasks: List[dict], running_keys: set, today: datetime.date) -> List[dict]:
@@ -341,16 +342,32 @@ async def _advance_trees(tasks: List[dict], running_keys: set, today: datetime.d
         if not parent.get("children") or parent.get("status") in ("完了", "承認済み") or parent["key"] in in_plan:
             continue
         kids = [by_key[k] for k in parent["children"] if k in by_key and k not in in_plan]
-        kids.sort(key=lambda t: ((t.get("due") or "9999")[:10], t.get("id") or ""))
+        # 同じ期限なら品質管理は最後(前の工程が要る)。番号の無い子が番号のある子より先に来ないようにする
+        kids.sort(key=lambda t: ((t.get("due") or "9999")[:10], t.get("assignee") == "品質管理", not t.get("id"), t.get("id") or ""))
+        # 2026-12-08 社長 A: 部署の違う子は2つまで同時に進める(リールの映像と表紙を同時に)。
+        # 品質管理(前の工程が全部要る)と、「先に終わっていてほしいもの」がある子は、前の子が終わるまで待つ
+        depts, picked = [], 0
         for t in kids:
             if t["status"] in DONE:
                 continue
             if t.get("assignee") == "社長" and t["status"] in ("未着手", "進行中"):
                 continue  # 社長の番の子は飛ばす
-            if t["key"] in running_keys or t["status"] != "未着手" or t.get("children"):
-                break  # 作業中・確認待ち・差し戻し・孫を持つ子があれば、その親は待つ
-            cands.append((parent, kids, t))
-            break
+            first = not depts
+            if not first and (t.get("assignee") == "品質管理" or t.get("assignee") in depts
+                              or "先に終わっていてほしい" in (t.get("note") or "")):
+                break
+            if t["key"] in running_keys:
+                depts.append(t.get("assignee"))  # 作業中の子も同時の2つに数える
+            elif t["status"] != "未着手" or t.get("children"):
+                break  # 確認待ち・差し戻し・孫を持つ子があれば、その親は待つ
+            elif (t.get("note") or "").count("作業が途中で止まりました") >= 2 and not first:
+                break
+            else:
+                cands.append((parent, kids, t))
+                depts.append(t.get("assignee"))
+                picked += 1
+            if len(depts) >= PARALLEL_KIDS:
+                break
     for t in tasks:  # 親も子も逆算プランも無い部署のタスク(これまでは誰も頼まず、期限が過ぎていた)
         if (t["status"] == "未着手" and not t.get("parent") and not t.get("children") and t["key"] not in in_plan
                 and t["key"] not in running_keys and t.get("assignee") in agent.DEPT_FULL and t.get("assignee") != "社長"
