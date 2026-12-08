@@ -358,8 +358,20 @@ async def _advance_trees(tasks: List[dict], running_keys: set, today: datetime.d
                 break
             if t["key"] in running_keys:
                 depts.append(t.get("assignee"))  # 作業中の子も同時の2つに数える
-            elif t["status"] != "未着手" or t.get("children"):
-                break  # 確認待ち・差し戻し・孫を持つ子があれば、その親は待つ
+            elif t["status"] == "未着手" and any((by_key.get(c) or {}).get("title", "").startswith("続き:")
+                                              and (by_key.get(c) or {}).get("status") in DONE for c in t.get("children") or []):
+                # 社長の答えの続きで仕上がった作業は頼み直さない(同じ物を2回作らない)。締めくくりは progress に任せる
+                try:
+                    await agent.close_source_of_continuation({"parent": [t["key"]], "id": "続き"})
+                    import progress
+                    await progress.check(t["key"])
+                except Exception as e:
+                    print("続きで仕上がった作業を締められませんでした:", e)
+                break
+            elif t["status"] != "未着手" or (t.get("children") and (t.get("children_open") or 0) > 0):
+                # 確認待ち・差し戻し・まだ終わっていない孫を持つ子があれば、その親は待つ。
+                # 孫が全部終わった子(社長の確認に答えが出た作業など)は頼む(2026-12-08 T-1030 が T-1037 の答えのあと頼まれなかった)
+                break
             elif (t.get("note") or "").count("作業が途中で止まりました") >= 2 and not first:
                 break
             else:

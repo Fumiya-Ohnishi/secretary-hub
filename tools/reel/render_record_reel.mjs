@@ -26,6 +26,10 @@ import { pathToFileURL } from "url";
 import { spawnSync } from "child_process";
 
 const HUB = process.env.HUB_URL || "http://localhost:8000";
+// 工程ごとの時間を測る(2026-12-08 社長 A「動画生成に時間がかかりすぎ」。どこが遅いかを数字で見る)
+const T0 = Date.now(), TIMES = [];
+let tPrev = T0;
+const lap = (name, extra = {}) => { const now = Date.now(); TIMES.push({ step: name, sec: +((now - tPrev) / 1000).toFixed(1), ...extra }); tPrev = now; };
 // 話す速さは台本の speed(なければ 1.2。秘書画面の会話は 1.1)。声の高さ(キー)は変えない(2026-12-07 社長 P-119)
 // 表情(mood)から声の調子(tone)を決める。台本の lines[].tone があればそちらを優先(2026-11-15 社長「もっと抑揚を」)
 const MOOD_TONE = { normal: "", pleased: "joy", thinking: "soft", pouty: "serious", surprised: "excited" };
@@ -93,6 +97,7 @@ for (let f = 0; f < frames; f++) {
   levels.push(n ? Math.sqrt(s / n) : 0);
 }
 const tl = { fps: FPS, duration, gap: GAP, lines, levels, voiced: !!voices };
+lap("声づくり(VOICEVOX)", { lines: spec.lines.length });
 console.log(`台本: ${spec.lines.length}行 / ${duration.toFixed(1)}秒 / ${frames}コマ / 声: ${voices ? "あり" : "なし"}`);
 
 const work = makeWork("rec-reel-"); // 終わったら自動で消す(tmpwork.mjs)
@@ -116,6 +121,7 @@ for (let f = 0; f < frames; f++) {
   if (f % 60 === 0) process.stdout.write(`  場面 ${f}/${frames}\r`);
 }
 
+lap("場面を1コマずつ撮る", { frames });
 // ---- 3. 秘書(透明背景)を1コマずつ ----
 const av = spec.avatar;
 // 腕を上げる身振り(2026-12-07 腕を付けた)があれば、手が切れないように横と下を広げる。頭の大きさと位置は変えない
@@ -138,6 +144,7 @@ if (av) {
   }
 }
 await browser.close();
+lap("秘書を1コマずつ撮る", { frames: av ? frames : 0 });
 
 // ---- 4. 重ねて動画に ----
 const wav = Buffer.alloc(44 + total * 2);
@@ -162,6 +169,7 @@ const encode = (out, start = 0, count = frames) => {
 };
 if (!encode(resolve(outPath))) throw new Error("ffmpeg で動画にできませんでした");
 spawnSync(ffmpeg, ["-y", "-loglevel", "error", "-i", resolve(outPath), "-ss", "0.6", "-frames:v", "1", resolve(outPath).replace(/\.mp4$/, "_cover.jpg")]);
+lap("重ねて動画にする(ffmpeg)", { width: OUT_W, height: OUT_H });
 console.log(`\n完成: ${resolve(outPath)}(${OUT_W}×${OUT_H}・${duration.toFixed(1)}秒・声${voices ? "あり" : "なし"})`);
 
 // ---- 5. Edits 用: 1行=1カットに切り分ける ----
@@ -186,4 +194,11 @@ if (CUTS) {
     note: "テロップ・強調・切り替え・効果音・BGM は Edits で入れる(ai-company/playbooks/edits_reel.md)。voice_from/voice_to はカットの頭からの声の秒", cuts }, null, 1));
   console.log(`Edits 用: ${cuts.length}カット → ${dir}`);
 }
-
+if (CUTS) lap("カットに切り分ける(ffmpeg)");
+{
+  const rec = { spec: specPath, out: resolve(outPath), scale: SCALE, fps: FPS, frames, video_sec: +duration.toFixed(1),
+    total_sec: +((Date.now() - T0) / 1000).toFixed(1), steps: TIMES, finished: new Date().toISOString() };
+  const tp = resolve(outPath).replace(/\.mp4$/, "_timing.json");
+  writeFileSync(tp, JSON.stringify(rec, null, 1));
+  console.log(`かかった時間: 合計 ${rec.total_sec}秒(${TIMES.map((x) => `${x.step} ${x.sec}秒`).join("・")})→ ${tp}`);
+}
