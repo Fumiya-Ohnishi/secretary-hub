@@ -1,3 +1,4 @@
+import { SHOT, SHOT_TAB } from "./shot.js";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { chatStream } from "./api.js";
 import { getHealth, getSummary, sendChat, decideTask, getBriefing, approveWeek, setScheduler, runCheckNow, runNewsFlash,
@@ -109,7 +110,7 @@ export default function App() {
   const [summary, setSummary] = useState(null);
   const [jobs, setJobs] = useState([]);
   const [health, setHealth] = useState(null);
-  const [tab, setTab] = useState("home");
+  const [tab, setTab] = useState(SHOT && SHOT_TAB ? SHOT_TAB : "home");
   const [taskFilter, setTaskFilter] = useState("未完了");
   const [docId, setDocId] = useState(null);
   const [focusTask, setFocusTask] = useState(null);
@@ -156,7 +157,7 @@ export default function App() {
     setLine(text);
     setMood(m);
     setLog((l) => [...l, { role: "ai", text }]);
-    if (speakIt && !load("hub-muted", false)) tts.speak(raw);
+    if (speakIt && !SHOT && !load("hub-muted", false)) tts.speak(raw);
   }, [tts]);
 
   const { recording, supported, unsupportedReason, start: startRec, stop: stopRec } = useSpeechInput(
@@ -221,6 +222,7 @@ export default function App() {
     getHealth().then(setHealth).catch(() => setHealth({ offline: true }));
     refresh().then(async (s) => {
       // 画面を開き直すたびに挨拶しない: 起動時の報告は、前に聞いてから3時間たつまでは出さない・話さない(AIの費用と、同じ言葉の繰り返しを防ぐ)
+      if (SHOT) { setLine(stripTone(greeting(s, name))); return; }  // 撮影用: AI の挨拶を呼ばない・話さない
       const last = load("hub-briefed", null), fresh = !last || Date.now() - last.t > 3 * 3600e3;
       if (!fresh) { setLine(stripTone(last.text || greeting(s, name))); setMood(last.mood || "normal"); return; }
       let text = greeting(s, name), m = "normal";
