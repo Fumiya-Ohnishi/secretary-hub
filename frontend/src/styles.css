@@ -1297,3 +1297,20 @@ select.status-sel { color-scheme: dark; }
 .g-export .g-ex-row label { display: flex; gap: 6px; align-items: center; font-size: 13px; }
 .g-export input[type="date"] { padding: 4px 6px; border: 1px solid #d0d4da; border-radius: 6px; font: inherit; }
 .g-export .g-ex-st { margin-top: 8px; }
+
+/* 親タスクごとの進み具合(2026-12-08) */
+.pboard { margin: 12px 0 18px; }
+.pboard h3 { margin: 4px 0 8px; font-size: 15px; }
+.pgroup { padding: 10px 12px; margin-bottom: 10px; }
+.pgroup.active { border-color: var(--accent2); }
+.pg-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 6px; }
+.pitem { border-top: 1px solid var(--line, rgba(255,255,255,.08)); padding: 6px 0 4px; display: grid; gap: 2px; }
+.pi-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.pi-ttl { flex: 1 1 200px; min-width: 0; }
+.pdept { font-size: 11px; background: var(--panel3); border-radius: 6px; padding: 1px 6px; }
+.pstate { font-size: 11px; border-radius: 6px; padding: 1px 6px; border: 1px solid var(--line, rgba(255,255,255,.15)); }
+.pstate.run { background: var(--accent2); color: #fff; border-color: transparent; }
+.pstop { font-size: 11px; color: #f0a35e; }
+.plabel { display: inline-block; font-size: 10px; background: var(--panel3); border-radius: 4px; padding: 0 5px; margin-right: 6px; }
+.pstale ul { margin: 4px 0 0 16px; padding: 0; }
+.linklike { background: none; border: 0; color: inherit; text-decoration: underline; cursor: pointer; padding: 0; font: inherit; }

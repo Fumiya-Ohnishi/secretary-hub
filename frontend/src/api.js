@@ -25,6 +25,7 @@ export const getDocTree = () => call("GET", "/api/docs/tree");
 export const getDoc = (id) => call("GET", `/api/docs/${encodeURIComponent(id)}`);
 
 export const getJobs = () => call("GET", "/api/jobs");
+export const getProgressBoard = () => call("GET", "/api/progress/board");
 export const createJob = (job) => call("POST", "/api/jobs", job);
 
 export const getBriefing = () => call("GET", "/api/briefing");
