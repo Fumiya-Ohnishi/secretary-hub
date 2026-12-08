@@ -255,6 +255,20 @@ def _job_prompt(job: dict) -> str:
     return "\n".join(lines)
 
 
+_shutting_down = False  # 秘書ハブを閉じるところ(このあと止まった作業は「再起動で中断」)
+
+
+def _mark_shutdown(*_):
+    global _shutting_down
+    _shutting_down = True
+
+
+try:
+    import atexit
+    atexit.register(_mark_shutdown)
+except Exception:
+    pass
+
 jobs: Dict[str, dict] = _load_json(JOBS_FILE, {})
 for _j in jobs.values():  # 前回の起動中に終わらなかった作業
     if _j.get("status") == "running":
@@ -983,6 +997,10 @@ def _run_claude_streaming(job: dict, prompt: str):
         if not (out or "").strip() and not err:  # 中身が空のまま止まったとき、途中経過を残す
             job["output"] = _progress_note(job) or f"(終了コード {proc.returncode}。出力なし)"
         job["output"] += _job_hint((out or "") + " " + err)
+        if _shutting_down or (proc.returncode is not None and (proc.returncode < 0 or proc.returncode in (129, 130, 143))):
+            # 秘書ハブを閉じた・再起動したときに作業(claude)も止まった(2026-12-08 21:23 T-1031 が「エラー」で止まった扱いになった)。
+            # 失敗には数えない(decide_task_status が見る印)
+            job["output"] += "\n(秘書ハブの再起動で中断しました)"
 
 
 def _job_timeout_min() -> int:
