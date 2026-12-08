@@ -123,6 +123,9 @@ async def git_sync_loop():
         await asyncio.sleep(600)
 
 
+_stale_state: dict = {}
+
+
 async def task_tidy_loop():
     await asyncio.sleep(60)
     while True:
@@ -140,6 +143,16 @@ async def task_tidy_loop():
                 print("  社長の番に間に合うよう期限を前倒ししました:", "・".join(x or "" for x in r["moved"]))
         except Exception as e:
             print("期限の前倒しでエラー:", e)
+        try:  # 週に1回(月曜): 相手の投稿が作り直しで消えたタスクを閉じる(2026-12-08 社長 A)
+            today = datetime.date.today()
+            if today.weekday() == 0 and _stale_state.get("day") != today.isoformat():
+                _stale_state["day"] = today.isoformat()
+                import stale_tasks
+                closed = await stale_tasks.close_gone_posts()
+                if closed:
+                    print("  相手の投稿が消えたタスクを閉じました:", "・".join(closed))
+        except Exception as e:
+            print("消えた投稿のタスクの見回りでエラー:", e)
         try:  # 整理で未着手に戻した工程(再起動で中断した作業など)を、朝の定時チェックを待たずに部署へ頼み直す(2026-12-08)
             started = await scheduler.advance()
             if started:
