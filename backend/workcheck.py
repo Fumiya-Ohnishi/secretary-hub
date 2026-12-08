@@ -58,11 +58,17 @@ def _item(i: str, cat: str, desc: str, steps: List[str]) -> dict:
 NO_VIDEO = ("ライティング", "企画", "デザイン", "画像", "SNS運用", "品質管理", "戦略", "分析", "収益化")
 NO_IMAGE = ("ライティング", "企画", "映像", "SNS運用", "品質管理", "戦略", "分析", "収益化")
 HUB_NA = "秘書ハブ: この工程では作らない"
+# 2026-12-08: データ分析部の数え直しが、同じ時間にライティング部が書き直した投稿ファイルを「この作業で作った」と数えられ、
+# 「投稿の形」「AI製の表示」が未合格になって、終わった作業が頼み直されていた。投稿ファイルを作らない部署には投稿の項目を当てない
+NO_POST = ("分析", "戦略", "人事", "経理")  # 収益化部は有料 note の原稿を作ることがあるので外す
+POST_ITEMS = ("format", "ai_label", "magazine", "images", "qa", "image_size")
 
 
 def _not_for(job: dict, item_id: str, category: str) -> str:
     """この作業に関係のない項目なら、その理由。関係があれば空"""
     dept = job.get("department", "")
+    if dept in NO_POST and (item_id in POST_ITEMS or category in ("動画", "画像")):
+        return f"投稿ファイル・画像・動画は作る部署の工程で作る({DEPT_JA.get(dept, dept)}は作らない)"
     if item_id == "qa" and (job.get("qa_step") or dept == "品質管理"):
         return "品質管理部の点検は、この後の別の工程で受ける" if dept != "品質管理" else "品質管理部の作業そのもの"
     if category == "動画" and dept in NO_VIDEO:
@@ -200,7 +206,8 @@ def verify(job: dict) -> Optional[dict]:
         except Exception:
             pass
     since = _started(job)
-    failing = [f"{i.get('id')}: {str(i.get('description', ''))[:40]}" for i in items if not item_ok(i, since)]
+    failing = [f"{i.get('id')}: {str(i.get('description', ''))[:40]}" for i in items
+               if not item_ok(i, since) and not _not_for(job, i.get("id", ""), i.get("category", ""))]
     return {"total": len(items), "passed": len(items) - len(failing), "failing": failing, "tampered": tampered}
 
 
