@@ -416,6 +416,18 @@ def _run_job(job_id: str):
                     # 答えが出ると「続き」の子タスクで部署が進め、子が全部終われば秘書が締めくくる
                     status, note = "進行中", (f"社長の答え待ち({'・'.join(str(i) for i in job['asked_tasks'])})。"
                                               "答えが出たら続きを頼む(止まったには数えない)")
+                if status == "未着手" and "完了条件が未合格" in note and not job.get("asked_tasks"):
+                    # 前の作業で出した社長への確認がまだ開いている(答え待ち)なら、それも「止まった」に数えない(2026-12-08。
+                    # T-960 が T-1007 の答え待ちのまま2回止まった扱いになり、次の工程へ進めなくなった)
+                    try:
+                        me = key.replace("-", "")
+                        waiting = [t["id"] for t in await company.list_tasks()
+                                   if me in (t.get("parent") or []) and t.get("status") == "確認待ち"]
+                        if waiting:
+                            status, note = "進行中", (f"社長の答え待ち({'・'.join(waiting)})。"
+                                                      "答えが出たら続きを頼む(止まったには数えない)")
+                    except Exception:
+                        pass
                 own = [t["id"] for t in job.get("handoff_tasks") or [] if t.get("dept") == job.get("department")]
                 if status == "未着手" and own and "完了条件が未合格" in note:
                     # 材料待ちの残りを自分の部署あての子タスクに切り出した工程は、出来た分で完了にして次の工程へ進める
