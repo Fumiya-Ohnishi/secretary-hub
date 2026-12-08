@@ -39,7 +39,7 @@ export default function ApprovalCard({ task, busy, onDecide, onClose, onOpenDoc 
         <div className="ac-label">{task.status === "確認待ち" ? "社長への確認" : "社長の判断"}</div>
         <div className="ac-title"><span className="tid">{task.id}</span>{task.title}</div>
         <div className="ac-meta">
-          <StatusBadge status={task.status} /><span>担当:{task.assignee || "—"}</span><span>期限:{task.due || "—"}</span>
+          <StatusBadge status={task.status} /><span>担当:{task.assignee || "—"}</span><span>期限:{task.due ? task.due.slice(0, 10) + (task.due.length > 10 ? " " + task.due.slice(11, 16) : "") : "—"}</span>
         </div>
         {ask && (ask.opts.length || ask["背景"]) ? (
           <div className="ac-ask">
