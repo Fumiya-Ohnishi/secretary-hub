@@ -230,6 +230,35 @@ async def case_same_dept_skip():
     ok(a in keys and c in keys and b not in keys, f"頼んだ: {keys}")
 
 
+def case_guard_drop():
+    print("11. 部署が勝手に「出さない・空ける」と書いたら拾う(社長の答えに従った文は拾わない)")
+    import decision_guard
+    j = {"output": "118 は実演で差が出ず、出さないことにした。\n12/11 21:00 のカルーセルの枠は空ける。\n"
+                   "116・119 は社長の答え B で出さない。\n名前は出さない。\n## 社長への確認\n### 12/13 の枠を空けるか\n",
+         "changed_files": []}
+    c = decision_guard.candidates(j)
+    ok(len(c) == 2 and "118" in c[0] and "12/11" in c[1], f"拾った: {c}")
+
+
+async def case_parent_not_done_with_kids():
+    print("12. 子が残っている親は、どこから完了にしようとしても完了にならない")
+    import notion
+    calls = []
+
+    async def fake_req(method, path, json=None, params=None):
+        calls.append((method, json))
+        page = {"id": "p1", "properties": {"子の残り": {"formula": {"number": 2}}, "備考": {"rich_text": []}}}
+        return page
+    orig = notion._req
+    notion._req = fake_req
+    try:
+        await notion.update_task("p1", status="完了")
+    finally:
+        notion._req = orig
+    patch = [j for m, j in calls if m == "PATCH"][0]
+    ok(patch["properties"]["ステータス"]["select"]["name"] == "進行中", f"{patch['properties']['ステータス']}")
+
+
 async def main():
     await case_answer_wait_not_stop()
     await case_no_redo_after_continuation()
@@ -241,6 +270,8 @@ async def main():
     case_background_off()
     await case_done_parent_kids()
     await case_same_dept_skip()
+    case_guard_drop()
+    await case_parent_not_done_with_kids()
     print("全部合格" if not ok.failed else f"不合格 {ok.failed}件")
     return ok.failed
 

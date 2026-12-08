@@ -179,12 +179,25 @@ async def update_task(key: str, status: Optional[str] = None, note: Optional[str
     if due is not None:
         due = valid_date(due)
         props["期限"] = {"date": {"start": due} if due else None}
+    cur = None
+    if status == "完了":
+        # 2026-12-08 社長「子のタスクが全て完了して初めて親のタスクは完了するはず」: どこから完了にしようとしても、
+        # 終わっていない子(子の残り)が1つでもあれば完了にしない。進行中のまま、子が全部終わったら progress が締めくくる
+        cur = await _req("GET", f"/pages/{key}")
+        left = _task_from_page(cur).get("children_open") or 0
+        if left > 0:
+            status = "進行中"
+            append_note = ((append_note + " / ") if append_note else "") + f"子が{left}件残っているので完了にしない(子が全部終わってから)"
+            if next_action is None:
+                next_action = f"秘書: 子の残り {left} 件が終わったら締めくくる"
     if status:
         if status not in STATUSES:
             raise NotionError(f"ステータスは {' / '.join(STATUSES)} のどれかです")
         props["ステータス"] = {"select": {"name": status}}
+    if next_action is not None and "次の一手" not in props:
+        props["次の一手"] = {"rich_text": _text(next_action[:200])}
     if append_note:
-        page = await _req("GET", f"/pages/{key}")
+        page = cur or await _req("GET", f"/pages/{key}")
         old = plain(page["properties"].get("備考", {}).get("rich_text", []))
         note = f"{old} / {append_note}" if old else append_note
     if note is not None:
