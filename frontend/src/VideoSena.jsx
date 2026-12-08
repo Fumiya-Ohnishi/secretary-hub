@@ -7,8 +7,8 @@ import React, { useEffect, useRef } from "react";
  */
 const BASE = import.meta.env.BASE_URL;
 const src = (n) => `${BASE}sena_video/${n}.mp4`;
-const LOOPS = new Set(["idle", "talk"]);       // くり返す動画(行って戻る形に作ってある)
-// どの動画があるかは sena_video/manifest.json に書く(無い動画は使わない。think・nod は Gemini で作ったら足す)
+const LOOPS = new Set(["idle", "talk", "think", "nod"]); // くり返す動画。think・nod は考え中・聞いている間だけ流し、状態が変わればすぐ切り替える(2026-12-08 社長が Gemini で作った)
+// どの動画があるかは sena_video/manifest.json に書く(無い動画は使わない。greet・think・nod は 2026-12-08 に Gemini 版を足した)
 // 話している途中に入れる身振りは、最後まで口が動き続ける動画だけ(manifest の speakGestures)。
 // point・open は途中から口を閉じるので、話している間には入れない(2026-12-07 社長「まだ話してるのに口が閉じてる」→ A)
 let HAVE = new Set(["idle", "talk"]);
