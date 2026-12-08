@@ -99,7 +99,7 @@ def _all_criteria(job: dict) -> List[dict]:
                            ["書き出した画像・動画の隅を拡大して見る", "キャプションの AI の行を確かめる"]))
     if _has(text, VIDEO_WORDS):
         items += [
-            _item("video_size", "動画", "縦 9:16 で、決まりの大きさで書き出した(Edits の書き出しは 4K=2160×3840。playbooks/edits_reel.md)", ["ffprobe で幅と高さを測る"]),
+            _item("video_size", "動画", "縦 9:16 で、決まりの大きさで書き出した(Edits の書き出しは 4K=2160×3840。投稿日まで2日を切った急ぎは 2K=1440×2560 でよい。playbooks/edits_reel.md)", ["ffprobe で幅と高さを測る"]),
             _item("voice_ok", "動画", "声の確認(voice_check)が合格した(P-017)", ["voice_check を動かし、終了コード 0 を確かめる"]),
             _item("audio_in", "動画", "BGM・効果音が書き出した最後のファイルに入っている(reel_format §6 の数字を audio_check.md に残した)",
                   ["md5 で _base と完成が違うことを確かめる", "volumedetect で BGM のすき間と効果音の所を測る"]),

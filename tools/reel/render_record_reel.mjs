@@ -33,12 +33,15 @@ const FPS = Number(process.env.REEL_FPS || 30);
 const INTRO = 0.1, GAP = 0.3, OUTRO = 1.2; // 2026-11-11: 冒頭の無音 0.4→0.1秒(3秒以内の離脱が50%以上だったため。0秒目から声)
 const CUTS = process.argv.includes("--cuts");
 // 描く倍率。場面の HTML は 1080×1920 のまま、deviceScaleFactor で細かく描く(文字・線がくっきりする)
-const SCALE = Number(process.env.REEL_SCALE || (CUTS ? 2 : 1));
+// 急ぐときは --2k(1440×2560)。台本の render_scale でも指定できる(REEL_SCALE を付けたコマンドは許可の確認で止まるため。2026-12-08 社長 A)
+const ARGS = process.argv.slice(2).filter((a) => !["--cuts", "--2k"].includes(a));
+const SPEC0 = ARGS[0] ? JSON.parse(readFileSync(ARGS[0], "utf-8")) : {};
+const SCALE = Number(process.env.REEL_SCALE || (process.argv.includes("--2k") ? 4 / 3 : 0) || SPEC0.render_scale || (CUTS ? 2 : 1));
 const OUT_W = Math.round(1080 * SCALE / 2) * 2, OUT_H = Math.round(1920 * SCALE / 2) * 2;
 const HQ = CUTS || SCALE > 1;
 const ENC = HQ ? ["-preset", "slow", "-crf", "14", "-tune", "animation"] : ["-preset", "medium", "-crf", "19"];
-const [specPath, outArg] = process.argv.slice(2).filter((a) => a !== "--cuts");
-if (!specPath || !outArg) { console.error("使い方: node tools/reel/render_record_reel.mjs <台本.json> <出力.mp4>(Edits 用は <出力フォルダ> --cuts)"); process.exit(1); }
+const [specPath, outArg] = ARGS;
+if (!specPath || !outArg) { console.error("使い方: node tools/reel/render_record_reel.mjs <台本.json> <出力.mp4>(Edits 用は <出力フォルダ> --cuts。急ぐときは --2k)"); process.exit(1); }
 const outPath = CUTS ? join(resolve(outArg), "_full_notelop.mp4") : outArg;
 const spec = JSON.parse(readFileSync(specPath, "utf-8"));
 const sceneUrl = pathToFileURL(resolve(dirname(resolve(specPath)), spec.scene)).href;
