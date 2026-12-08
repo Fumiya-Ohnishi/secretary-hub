@@ -4,6 +4,12 @@ AI秘書ハブ — 中継サーバー
 - 起動: python3 main.py  (http://localhost:8000)
 """
 import os
+import faulthandler
+import signal
+# 重いときの診断(2026-12-08 社長「秘書ハブが重たい」): Mac で `kill -USR1 <番号>` を送ると、
+# いま本体のどこが動いているかを秘書ハブのターミナルに書き出す(止めずに見られる。sudo は要らない)
+if hasattr(signal, "SIGUSR1"):
+    faulthandler.register(signal.SIGUSR1, all_threads=True)
 import re
 import shutil
 import datetime
