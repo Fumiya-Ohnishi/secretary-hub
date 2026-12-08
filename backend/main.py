@@ -55,6 +55,12 @@ VOICEVOX_SPEAKER = os.getenv("VOICEVOX_SPEAKER", "冥鳴ひまり").strip()
 app = FastAPI(title="AI-Secretary Hub")
 
 
+@app.on_event("shutdown")
+async def _on_shutdown():
+    # 秘書ハブを閉じる・再起動するときに止まった作業は「再起動で中断」(失敗に数えない。2026-12-08)
+    agent._mark_shutdown()
+
+
 @app.on_event("startup")
 async def start_scheduler():
     asyncio.create_task(scheduler.loop())  # 決まった時間に動く係
