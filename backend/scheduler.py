@@ -373,9 +373,12 @@ async def _advance_trees(tasks: List[dict], running_keys: set, today: datetime.d
             if t.get("assignee") == "社長" and t["status"] in ("未着手", "進行中"):
                 continue  # 社長の番の子は飛ばす
             first = not depts
-            if not first and (t.get("assignee") == "品質管理" or t.get("assignee") in depts
-                              or "先に終わっていてほしい" in (t.get("note") or "")):
+            if not first and (t.get("assignee") == "品質管理" or "先に終わっていてほしい" in (t.get("note") or "")):
                 break
+            if not first and t.get("assignee") in depts:
+                # 同じ部署の2つ目は待つが、その後ろの別の部署の子は見る(2026-12-08 12/9 期限の子が多い親で、
+                # 秘書室の子が2つ並ぶとライティング部の子まで止まっていた)
+                continue
             if t["key"] in running_keys:
                 depts.append(t.get("assignee"))  # 作業中の子も同時の2つに数える
             elif t["status"] == "未着手" and any((by_key.get(c) or {}).get("title", "").startswith("続き:")

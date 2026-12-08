@@ -218,6 +218,18 @@ async def case_done_parent_kids():
     ok(f.rows[p]["status"] == "進行中", f"親は進行中に戻る: {f.rows[p]['status']}")
 
 
+async def case_same_dept_skip():
+    print("10. 同じ部署の子が2つ並んでも、後ろの別の部署の子は同時に頼む")
+    f = install()
+    p = f.add("親", "秘書", "進行中")
+    a = f.add("録画", "秘書", due=T, parent=p)
+    b = f.add("決める", "秘書", due=T, parent=p)
+    c = f.add("文を書く", "ライティング", due=T, parent=p)
+    await advance(f)
+    keys = [k for _, k in f.started]
+    ok(a in keys and c in keys and b not in keys, f"頼んだ: {keys}")
+
+
 async def main():
     await case_answer_wait_not_stop()
     await case_no_redo_after_continuation()
@@ -228,6 +240,7 @@ async def main():
     await case_handoff_own()
     case_background_off()
     await case_done_parent_kids()
+    await case_same_dept_skip()
     print("全部合格" if not ok.failed else f"不合格 {ok.failed}件")
     return ok.failed
 
