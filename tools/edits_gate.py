@@ -10,6 +10,9 @@ from pathlib import Path
 
 LOCK = Path(os.environ.get("HUB_EDITS_LOCK", ""))
 ME = os.environ.get("HUB_JOB_ID", "")
+# 札を持った作業が Edits をこの秒数使っていなければ、待っている作業が札を引き継ぐ(2026-12-09 社長「セナ側で独占されては困る」。
+# 札は作業の最後まで持たれ、組み立て・書き出し(数分)のあとの点検や記録の間も、ほかの作業が Edits を使えなかった)
+IDLE_SEC = 10 * 60
 
 
 def main():
@@ -35,6 +38,10 @@ def _loop(wait):
         except FileExistsError:
             try:
                 if LOCK.read_text().strip() == ME:
+                    os.utime(LOCK)  # 使った時刻を札に残す(引き継ぎの目安)
+                    return 0
+                if time.time() - LOCK.stat().st_mtime > IDLE_SEC:  # 持ち主が Edits をしばらく使っていない → 引き継ぐ
+                    LOCK.write_text(ME)
                     return 0
             except FileNotFoundError:
                 continue
