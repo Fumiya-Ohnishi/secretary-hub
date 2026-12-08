@@ -19,7 +19,10 @@ import notion
 
 WATCH_DB = "bb36b4c49295423f8f3eca0e0ae6c396"
 FOLLOWER_DB = "699ba643f9024010acb2b52c7d3dbdd2"
-FIELDS = ["url", "account", "platform", "found_by", "monitor", "rating", "followers", "checked", "notion_id", "added"]
+FIELDS = ["url", "account", "platform", "found_by", "monitor", "rating", "followers", "checked", "notion_id", "added", "last_post", "target"]
+# 2026-12-08 社長「もはや動いてないアカウントなんて見る必要がない」: 最後の投稿からこの日数を過ぎたら監視を外す
+STALE_DAYS = 14
+TARGETS = {"main": "セナ", "sub": "段取りおばけ"}  # どのアカウントの参考か
 RATINGS = {"S": "S 真似したい", "A": "A 参考になる", "B": "B 一部参考", "C": "C 参考外"}
 HOSTS = {"instagram.com": "Instagram", "x.com": "X", "twitter.com": "X", "threads.net": "Threads", "threads.com": "Threads",
          "note.com": "note", "youtube.com": "YouTube", "youtu.be": "YouTube", "tiktok.com": "TikTok"}
@@ -84,6 +87,7 @@ def summary_text() -> str:
     if not rows:
         return "- 参考アカウント: まだ0件(社長が URL を渡すと台帳に入れて評価する)"
     mon = sum(1 for r in rows if r.get("monitor", "").lower() in ("y", "yes", "true", "1"))
+    # 監視を外す決まり: 最後の投稿から STALE_DAYS 日を過ぎたもの(週次リサーチが last_post を書く)
     return f"- 参考アカウント: {len(rows)}件(監視中 {mon}件。台帳 data/watch_accounts.csv と Notion「参考アカウント」。毎週月曜のリサーチで確認)"
 
 
@@ -206,6 +210,18 @@ async def sync_updates() -> int:
         row["checked"] = data.get("checked") or datetime.date.today().isoformat()
         if data.get("monitor") is False:
             row["monitor"] = "n"
+        if data.get("target") in TARGETS:
+            row["target"] = data["target"]
+        lp = str(data.get("last_post") or "")[:10]
+        if re.match(r"^\d{4}-\d{2}-\d{2}$", lp):
+            row["last_post"] = lp
+            try:
+                idle = (datetime.date.today() - datetime.date.fromisoformat(lp)).days
+            except ValueError:
+                idle = 0
+            if idle > STALE_DAYS and row.get("monitor", "y").lower() in ("y", "yes", "true", "1"):
+                row["monitor"] = "n"
+                data["memo"] = (str(data.get("memo") or "") + f"(最後の投稿 {lp} から{idle}日動いていないので、秘書ハブが監視を外した)").strip()
         save(rows)
         if notion.configured():
             try:

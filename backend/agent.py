@@ -242,6 +242,7 @@ def _job_prompt(job: dict) -> str:
               "秘書ハブがこれを読んで、社長の「確認待ち」タスクにする。"
               "**社長に本当に選んでもらうことがあるときだけ**書く。無いときは節ごと書かない(「なし」「特にありません」とも書かない。"
               "本文にも「社長への確認はありません」などと書かない)。部署で決められることは部署で決め、報告に「〜にしました」と書く\n" + president_asks.FORMAT_HELP,
+              __import__("handoffs").PROMPT,
               "- 最後に、誰が何をして、どのファイルに保存したか、チェックの結果を日本語で3行以内でまとめる"]
     return "\n".join(lines)
 
@@ -287,6 +288,20 @@ def _record_president_asks(job: dict):
             scheduler.notify("社長の確認待ちが増えました", "、".join(t.get("title", "") for t in made)[:200], "info")
         except Exception:
             pass
+
+
+def _record_handoffs(job: dict):
+    """作業報告の「他の部署への依頼」を、同じ親の下の子タスクにする(2026-12-08 材料の依頼が起票されず、T-959 を4回頼み直していた)"""
+    try:
+        import handoffs
+        made = asyncio.run(handoffs.from_job(job))
+    except Exception as e:
+        job["output"] = (job.get("output") or "") + f"\n\n(他の部署への依頼をタスクにできませんでした: {str(e)[:120]})"
+        return
+    if made:
+        job["handoff_tasks"] = [{"id": t.get("id"), "key": t.get("key"), "dept": t.get("dept")} for t in made]
+        job["output"] = (job.get("output") or "") + "\n\n— 他の部署への依頼をタスクにしました:\n" + "\n".join(
+            f"- {t.get('id')} {DEPT_FULL.get(t.get('dept'), t.get('dept'))}: {t.get('title')}" for t in made)
 
 
 def _run_job(job_id: str):
@@ -339,6 +354,7 @@ def _run_job(job_id: str):
     job["finished"] = datetime.datetime.now().isoformat(timespec="seconds")
     _publish_worklog(job, before)
     _record_president_asks(job)
+    _record_handoffs(job)
     _save_jobs()
     key = job.get("task_key") or ""
     if key == "routine:main_next_week" and job["status"] == "done":  # 枠ができたら、承認待ちまで仕上げる工程を起票する(2026-12-07 社長)
@@ -353,6 +369,12 @@ def _run_job(job_id: str):
         try:
             async def finish():
                 status, note = decide_task_status(job, job.get("changed_files") or [])
+                own = [t["id"] for t in job.get("handoff_tasks") or [] if t.get("dept") == job.get("department")]
+                if status == "未着手" and own and "完了条件が未合格" in note:
+                    # 材料待ちの残りを自分の部署あての子タスクに切り出した工程は、出来た分で完了にして次の工程へ進める
+                    others = [t["id"] for t in job["handoff_tasks"] if t.get("dept") != job.get("department")]
+                    status, note = "完了", (f"出来た分で完了(秘書が判定)。材料待ちの残りは {'・'.join(own)} に切り出した"
+                                            + (f"(材料は {'・'.join(others)})" if others else ""))
                 cur = {}
                 try:  # 社長が承認済みにしたタスクの続きの作業なら、承認を取り直さず完了にする
                     cur = await company.find_task(key)
@@ -366,6 +388,10 @@ def _run_job(job_id: str):
                 except Exception:
                     pass
                 await company.update_task(key, status=status, append_note=f"{note}({job['finished'][5:16]})")
+                try:  # 待たせていた「続き」の作業を始める(または、やり直しに答えを入れる)
+                    await release_resumes(key, status)
+                except Exception as e:
+                    print("待たせていた続きの作業を始められませんでした:", e)
                 # 次の工程への受け渡し(逆算プラン)と、親(根)の締めくくり・報告は progress.check が行う
                 try:  # 親(根)の下が全部終わり、社長に見せられる状態になったときだけ報告する
                     import progress
@@ -1953,6 +1979,15 @@ def resume_after_answer(task: dict, decision: str, comment: str = "") -> Optiona
         f"続き: {title}"[:120], dept, None,
         note=f"{task.get('id', '')} の社長の答えを受けて{DEPT_FULL.get(dept, dept)}が続ける。答え: {answer[:200]}",
         status="進行中", parent=parent, next_action=f"{DEPT_FULL.get(dept, dept)}: 社長の答えで続きを進める"))
+    work_key = (task.get("parent") or [""])[0]
+    if work_key and child and _running_for(work_key):
+        # 2026-12-08 T-971→T-972: 元の作業(T-968)がまだ動いているのに続きの作業を始め、同じリールを2つの作業が同時に作っていた。
+        # 元の作業が終わるまで待ち、終わったら始める(止まって頼み直しになるなら、答えを引き継ぎメモに入れて、やり直しに任せる)
+        _queue_resume(work_key, {"dept": dept, "instr": instr, "title": title, "child": child.get("key"), "answer": answer,
+                                 "ask_id": task.get("id", "")})
+        _run_sync(company.update_task(child["key"], status="未着手",
+                                      next_action=f"{DEPT_FULL.get(dept, dept)}: いま動いている元の作業が終わったら、秘書が続きを頼む"))
+        return {"id": "", "queued": True, "department": dept, "department_full": DEPT_FULL.get(dept, dept), "title": title}
     job = start_job(dept, instr, title, task_key=(child or {}).get("key") or None)
     try:  # 作業のまとまりに「社長の回答」を1行足す(2026-11-12)
         import threads
@@ -1964,6 +1999,58 @@ def resume_after_answer(task: dict, decision: str, comment: str = "") -> Optiona
         pass
     # 「再開しました」の途中報告はしない(親が全部終わったときだけ報告する 2026-11-15 社長)
     return job
+
+
+WAIT_RESUME = DATA_DIR / "wait_resume.json"  # 元の作業が終わるのを待っている「続き」の作業 {元の作業の task_key: [...]}
+
+
+def _running_for(key: str) -> bool:
+    return any(j.get("status") == "running" and j.get("task_key") == key for j in jobs.values())
+
+
+def _queue_resume(work_key: str, item: dict):
+    try:
+        data = json.loads(WAIT_RESUME.read_text(encoding="utf-8")) if WAIT_RESUME.exists() else {}
+    except Exception:
+        data = {}
+    data.setdefault(work_key, []).append(item)
+    WAIT_RESUME.parent.mkdir(parents=True, exist_ok=True)
+    WAIT_RESUME.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+async def release_resumes(work_key: str, work_status: str):
+    """元の作業が終わったら、待たせていた「続き」を始める。元の作業が止まって頼み直しになる(未着手に戻った)なら、
+    社長の答えを引き継ぎメモと備考に入れて、やり直しの作業に任せる(同じ物を2つの作業で作らない)"""
+    try:
+        data = json.loads(WAIT_RESUME.read_text(encoding="utf-8")) if WAIT_RESUME.exists() else {}
+    except Exception:
+        data = {}
+    items = data.pop(work_key, [])
+    if not items:
+        return
+    WAIT_RESUME.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    today = datetime.date.today()
+    for it in items:
+        if work_status == "未着手":
+            line = f"社長の答え({it.get('ask_id', '')}): {it.get('answer', '')[:300]}。この答えに沿って続ける"
+            try:
+                import workcheck
+                ref = re.sub(r"[^0-9A-Za-z_-]", "_", work_key)[:48]
+                hp = workcheck.hand_dir() / f"{ref}.md"
+                hp.parent.mkdir(parents=True, exist_ok=True)
+                with hp.open("a", encoding="utf-8") as f:
+                    f.write(f"\n\n## 社長の答え({today:%m/%d} 秘書が追記)\n- {line}\n")
+            except Exception as e:
+                print("引き継ぎメモに社長の答えを書けませんでした:", e)
+            await company.update_task(work_key, append_note=f"{today:%m/%d} {line}(引き継ぎメモにも書いた)")
+            if it.get("child"):
+                await company.update_task(it["child"], status="完了", next_action="なし(元の作業のやり直しに答えを入れた)",
+                                          append_note=f"{today:%m/%d} 元の作業が止まって頼み直しになるため、答えを元の作業の引き継ぎメモに入れて任せた")
+        else:
+            if it.get("child"):
+                await company.update_task(it["child"], status="進行中", next_action=f"{DEPT_FULL.get(it['dept'], it['dept'])}: 社長の答えで続きを進める",
+                                          append_note=f"{today:%m/%d} 元の作業が終わったので、秘書が続きを依頼")
+            start_job(it["dept"], it["instr"], it["title"], task_key=it.get("child") or None)
 
 
 def _run_sync(coro, timeout: float = 40):

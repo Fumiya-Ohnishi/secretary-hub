@@ -1038,6 +1038,12 @@ def post_muse(body: dict):
     import muse
     try:
         r = muse.save(body.get("text", ""), body.get("kind", ""), body.get("question", ""))
+        if body.get("kind") in muse.BENCH_IDS:  # ベンチマークの一覧が来たら、参考アカウント(監視)を入れ替える(2026-12-08 社長)
+            try:
+                agent.start_job("戦略", muse.bench_instruction(r["file"], body["kind"]),
+                                "参考アカウントの入れ替え(Muse のベンチマークから・" + ("セナ" if body["kind"] == "bench_main" else "段取りおばけ") + ")")
+            except Exception as e:
+                print("参考アカウントの入れ替えを頼めませんでした:", e)
         try:  # 答えが貼られたら、月曜の【Muse】確認タスクを完了にする
             agent._run_sync(muse.close_weekly_task())
         except Exception:

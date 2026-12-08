@@ -46,8 +46,11 @@ ROUTINES = [
                     "Instagram は秘書ハブが今朝 Meta 公式の仕組みで取った数字が strategy/research/accounts/_api/<ユーザー名>.json にある(あれば正として使い、フォロワー数は書き直さなくてよい。反応上位の投稿の型を見る)。"
                     "無いものは公開ページで見える範囲で。"
                     "この1週間のカルーセル・リールの型(フック・構成・デザイン)、伸びた投稿。1アカウントにつき strategy/research/accounts/_updates/YYYY-MM-DD_<アカウント>.json を書く"
-                    "(キーは url, account, platform, followers, posts, checked, rating, patterns, adopt, memo, source。見えない数字は空にする)。"
-                    "調べる中で新しく見つけた良いアカウントは found_by=秘書 で同じ形で足す(最大3件)。"
+                    "(キーは url, account, platform, followers, posts, checked, rating, patterns, adopt, memo, source, last_post, target。見えない数字は空にする。"
+                    "last_post は最後の投稿の日付 YYYY-MM-DD(必ず確かめて書く。14日を過ぎていれば秘書ハブが監視を外す。2026-12-08 社長「動いてないアカウントは見る必要がない」)。"
+                    "target はどちらのアカウントの参考か: main=セナ(会社員のAI活用)・sub=段取りおばけ(暮らし・家事・複業・デザインと動画の作り方・育児の段取り))。"
+                    "新しいアカウントは、strategy/research/muse/ の最新(社長が Muse に聞いた、Muse のベンチマークのアカウント)と調べる中で見つけたものから、"
+                    "直近1週間に投稿があり型を学べるものを found_by=秘書 で同じ形で足す(セナ・段取りおばけそれぞれ最大5件。段取りおばけの参考がまだ少ないので優先)。"
                     "(4) 当社への示唆: 来週試す企画案3つと、避けること1つ。監視アカウントとの差と改善点を1つ以上入れる。"
                     "結果は strategy/research/YYYY-MM-DD_週次リサーチ.md に保存し、企画編集部が月曜の企画で読めるようにする。" + RESEARCH_RULES},
     {"id": "meeting_planning", "weekday": 0, "time": "10:30", "department": "秘書", "title": "企画会議(週次)", "meeting": "planning"},
@@ -63,20 +66,12 @@ ROUTINES = [
                     "税務チェック担当が年の累計の所得と申告に関係する線・期限(finance/tax_calendar.md)を確認し、"
                     "経理・税務部長が finance/YYYY-MM_月次.md(媒体別の売上・経費の内訳・利益・目標 strategy/roadmap.md との差・来月の予算・社長に確認したいこと)にまとめる。"
                     "税の判断は断定せず、出典か『税理士・税務署に確認』を添える。最後に社長への報告を3行で。"},
-    {"id": "pr_weekly", "weekday": 0, "time": "09:00", "department": "広報", "title": "広報の週次(企画参加・交流の下書き)",
+    {"id": "pr_weekly", "weekday": 0, "time": "09:00", "department": "広報", "title": "広報の週次(企画参加)",
      "instruction": "お金をかけない広報の週次作業。企画参加担当が今週参加できる企画・コンテストを探して strategy/pr/contests.md を更新し、"
-                    "(交流の下書きは毎日の定例「交流の下書き」で作るので、ここでは書かない)"
+                    "(交流の下書きは作らない。2026-12-08 社長 P-133)"
                     "広報部長が今週やることを3つに絞り、企画会議で使えるよう strategy/pr/ の最新にまとめる(月初は広報計画も)。"
                     "費用のかかる施策は出さない。送信・応募は社長が行う。" + RESEARCH_RULES},
-    {"id": "pr_engagement", "daily": True, "time": "09:30", "department": "広報", "title": "交流の下書き(毎日・Threads が中心)",
-     # 2026-11-14 社長「A で再開して」: 11/12 に休止した交流の下書きを、Threads の返信を中心に毎日に(P-061)
-     "instruction": "交流担当(engagement-scout)が、社長が手で送る返信の下書きを2〜3件作る。"
-                    "相手は Notion「参考アカウント」の媒体=Threads・監視=オンのアカウント(同規模の4人を優先。大手は良い一言が書けるときだけ)と、"
-                    "セナの投稿にコメントをくれた人。直近24時間ほどの新しい投稿から、返信する価値があるものを選ぶ。"
-                    "下書きは、当社で実際に試した結果や数字に基づく一言だけ(定型文・おせじ・宣伝・リンク・フォローのお願いは書かない)。同じ相手に2日続けない。"
-                    "公開ページが読めないときは、strategy/research/muse/ の最新(社長が Muse に聞いた答え)を使う。"
-                    "strategy/pr/engagement_YYYY-MM-DD.md に、相手の投稿の URL・その投稿の要点1行・返信の下書き(セナの口調。140字以内)・なぜ価値があるか、を書く。"
-                    "送るのは社長(自動で送る仕組みは作らない)。" + RESEARCH_RULES},
+    # 「交流の下書き(毎日・Threads が中心)」は 2026-12-08 にやめた(社長「24時間以内に投稿している人がほぼいない。私から交流しに行くことはない」P-133)
     {"id": "hr_weekly", "weekday": 4, "time": "16:30", "department": "人事", "title": "社員の声のまとめ(人事部)",
      "instruction": "社員の声担当が data/employee_voice.md の今週の声をテーマごとに数えて hr/voice_YYYY-WW.md にまとめ、"
                     "育成担当が差し戻し(data/corrections.md)と声から指示書(.claude/agents/*.md)の直し案を差分で hr/coaching_YYYY-WW.md に書く(自分で書き換えない)。"
