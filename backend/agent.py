@@ -408,6 +408,11 @@ def _run_job(job_id: str):
         try:
             async def finish():
                 status, note = decide_task_status(job, job.get("changed_files") or [])
+                if status == "未着手" and "完了条件が未合格" in note and job.get("asked_tasks"):
+                    # 社長に確認を出して答えを待つ間は「止まった」に数えない・頼み直さない(2026-12-08 社長 A)。
+                    # 答えが出ると「続き」の子タスクで部署が進め、子が全部終われば秘書が締めくくる
+                    status, note = "進行中", (f"社長の答え待ち({'・'.join(str(i) for i in job['asked_tasks'])})。"
+                                              "答えが出たら続きを頼む(止まったには数えない)")
                 own = [t["id"] for t in job.get("handoff_tasks") or [] if t.get("dept") == job.get("department")]
                 if status == "未着手" and own and "完了条件が未合格" in note:
                     # 材料待ちの残りを自分の部署あての子タスクに切り出した工程は、出来た分で完了にして次の工程へ進める

@@ -296,6 +296,8 @@ async def board() -> dict:
                 "stops": sum(note.count(w) for w in STOP_WORDS), "restarts": sum(note.count(w) for w in RESTART_WORDS)}
         item.update(_memo(t["key"]))
         item.update(_job_of(t["key"], jobs))
+        if not item.get("job_state") and any(by_key.get(c, {}).get("status") == "確認待ち" for c in t.get("children") or []):
+            item["job_state"] = "社長の答え待ち"  # 止まっているのではなく、社長の確認(子)の答えを待っている
         # 最後に動いた時刻: 引き継ぎメモ・作業・Notion の更新のうち一番新しいもの(Notion は UTC なので日本時間に直す)
         ed = item["edited"]
         try:
@@ -310,10 +312,10 @@ async def board() -> dict:
     out = []
     now = datetime.datetime.now()
     for g in groups.values():
-        g["items"].sort(key=lambda i: (not i.get("job_state"), i.get("due") or "9999"))
+        g["items"].sort(key=lambda i: (i.get("job_state") not in ("作業中", "順番待ち"), not i.get("job_state"), i.get("due") or "9999"))
         g["moved"] = max(i["moved"] for i in g["items"])
         g["stops"] = sum(i["stops"] for i in g["items"])
-        g["active"] = any(i.get("job_state") for i in g["items"])
+        g["active"] = any(i.get("job_state") in ("作業中", "順番待ち") for i in g["items"])
         try:
             g["stale"] = not g["active"] and (now - datetime.datetime.fromisoformat(g["moved"])).days >= STALE_DAYS
         except Exception:

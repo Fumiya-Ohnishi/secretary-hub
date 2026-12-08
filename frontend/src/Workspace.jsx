@@ -610,7 +610,7 @@ function ProgressBoard() {
                 {i.id && <span className="tid">{i.id}</span>}
                 <span className="pdept">{i.dept}</span>
                 <span className="pi-ttl">{i.title}</span>
-                <span className={`pstate ${i.job_state ? "run" : ""}`}>{i.job_state || i.status}</span>
+                <span className={`pstate ${i.job_state === "社長の答え待ち" ? "ask" : i.job_state ? "run" : ""}`}>{i.job_state || i.status}</span>
                 {i.due && <span className="muted small">期限 {i.due.slice(5).replace("-", "/")}</span>}
                 <span className="muted small">{ago(i.moved)}</span>
                 {(i.stops > 0 || i.restarts > 0) && <span className="pstop">止まった {i.stops}回{i.restarts ? `・再起動 ${i.restarts}回` : ""}</span>}
