@@ -100,6 +100,10 @@ def _all_criteria(job: dict) -> List[dict]:
     if _has(text, VIDEO_WORDS):
         items += [
             _item("video_size", "動画", "縦 9:16 で、決まりの大きさで書き出した(Edits の書き出しは 4K=2160×3840。投稿日まで2日を切った急ぎは 2K=1440×2560 でよい。playbooks/edits_reel.md)", ["ffprobe で幅と高さを測る"]),
+            _item("cut_check", "動画", "Edits に渡す前に、カットの検査表 content/output/YYYY-WW/_work/cutcheck_<番号>.md で全カットを決まりの一覧(0秒から動く・2秒止まらない・安全範囲・セナが字や札にかぶらない・1カット1要素・二重の字が無い・何の話か0秒で分かる)の合否で点検し、全部合格してから Edits に渡した(2026-12-09 社長「クリップの検査の質が悪い」。playbooks/edits_reel.md 手順2-2)",
+                  ["cutcheck の表に全カットの行と、決まった秒のコマ画像の場所があるか確かめる", "不合格の行が残っていないか確かめる"]),
+            _item("edits_plan", "動画", "Edits で組む前に、設計図 content/output/YYYY-WW/_work/edits_plan_<番号>.md(カットごとの秒・字と字の動き・効果と動き・次への転換・効果音・狙い)を作り、映像ディレクターの合格を受け、組んだあと設計図どおりかを照らし合わせた(2026-12-09 社長「ここにこれを入れて、このアニメーションをつける、と決めてないの？」。playbooks/edits_reel.md 手順3-2)",
+                  ["設計図に全カットの行と、映像ディレクターの合格の行があるか確かめる", "edits_used に設計図との違いが書いてあるか確かめる"]),
             _item("timing", "動画", "工程ごとの時間の表 content/output/YYYY-WW/_work/timing_<番号>.md を残した(始め・終わり・分。やり直し・待ちも1行ずつ。playbooks/edits_reel.md「工程ごとの時間を残す」2026-12-08 社長 A)",
                   ["表の行が工程ごとにあるか確かめる", "書き出しの <出力>_timing.json があれば表に合計を写す"]),
             _item("cross_version", "動画", "セナの Instagram のリールは、TikTok・YouTube 用の版(Instagram の曲を使わない・今の BGM)も書き出し、投稿ファイルの assets に両方を書き、crosspost: tiktok, youtube にした(2026-12-08 社長 P-143。段取りおばけのリールは TikTok・YouTube が無いので対象外)",

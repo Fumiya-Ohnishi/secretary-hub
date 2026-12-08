@@ -19,7 +19,9 @@
 //     1回だけ圧縮する(書き出した mp4 を切り直さない=画質を2回落とさない)。倍率は REEL_SCALE で変えられる(例: 4/3=1.3333 で 1440×2560)
 import { chromium } from "playwright-core";
 import { makeWork } from "./tmpwork.mjs";
-import { readFileSync, writeFileSync, mkdirSync, existsSync, mkdtempSync } from "fs";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, mkdtempSync, readdirSync, statSync, rmSync, renameSync, cpSync, utimesSync } from "fs";
+import { createHash } from "crypto";
+import { homedir } from "os";
 import { resolve, dirname, join } from "path";
 import { tmpdir } from "os";
 import { pathToFileURL } from "url";
@@ -129,22 +131,72 @@ const ARM_GESTURES = new Set(["point", "point_left", "count", "open", "think", "
 const armClip = !!av && !av.clip && spec.lines.some((l) => ARM_GESTURES.has(l.gesture));
 const avW = av ? (armClip ? Math.round(av.w * 1080 / 700) : av.w) : 0;
 const avX = av ? (armClip ? Math.round(av.x - av.w * 190 / 700) : av.x) : 0;
+// 秘書のコマは、声(と表情・身振り・位置)が同じなら前の書き出しと同じ絵になる。毎回5分かけて撮り直さず使い回す
+// (2026-12-09 社長「動画生成に何時間もかかるのは論外」。127 はカットの書き出し10回で、毎回 秘書 約300秒を撮り直していた)
+const AVATAR_CACHE = process.env.REEL_AVATAR_CACHE || join(homedir(), process.platform === "darwin" ? "Library/Caches" : ".cache", "ai-company-reel", "avatar");
+const CACHE_DAYS = 7, CACHE_MAX_BYTES = 4 * 1024 ** 3;
+let avatarDir = join(work, "avatar"), avatarCache = "";
+function pruneAvatarCache() {
+  try {
+    const ents = readdirSync(AVATAR_CACHE).map((n) => {
+      const d = join(AVATAR_CACHE, n);
+      let bytes = 0;
+      for (const f of readdirSync(d)) bytes += statSync(join(d, f)).size;
+      return { d, at: statSync(d).mtimeMs, bytes };
+    }).sort((a, b) => b.at - a.at);
+    let sum = 0;
+    for (const e of ents) {
+      sum += e.bytes;
+      if (Date.now() - e.at > CACHE_DAYS * 864e5 || sum > CACHE_MAX_BYTES) rmSync(e.d, { recursive: true, force: true });
+    }
+  } catch (e) { /* 使い回しの片づけに失敗しても書き出しは続ける */ }
+}
+async function avatarKey(clip) {
+  // 秘書の絵を変える物だけで鍵を作る: 声の大きさの並び(口の動き)・行の時間・表情・身振り・位置・倍率・コマ数・リール制作スタジオの版
+  const h = createHash("sha256");
+  const html = await (await fetch(`${HUB}/reel.html`)).text();
+  h.update(html);
+  for (const m of html.matchAll(/<script[^>]+src="([^"]+)"/g)) h.update(await (await fetch(new URL(m[1], `${HUB}/`))).text());
+  h.update(JSON.stringify({ v: 1, scale: SCALE, fps: FPS, frames, clip, armClip, avW, avX, av, mood: spec.mood ?? null,
+    lines: spec.lines.map((l) => [l.mood ?? null, l.gesture ?? null]), tl }));
+  return h.digest("hex").slice(0, 32);
+}
+const clip = !av ? null : (av.clip || (armClip ? { x: 0, y: 0, width: 1080, height: 1000 } : { x: 190, y: 0, width: 700, height: 760 })); // 頭〜胸(腕の身振りがあれば手まで)
 if (av) {
+  try {
+    avatarCache = join(AVATAR_CACHE, await avatarKey(clip));
+    if (existsSync(join(avatarCache, "ok.json")) && readdirSync(avatarCache).filter((f) => f.endsWith(".png")).length === frames) {
+      avatarDir = avatarCache;
+      utimesSync(avatarCache, new Date(), new Date()); // 使った物は片づけの対象から遠ざける
+      console.log("  秘書のコマ: 前の書き出しと同じなので使い回します");
+    }
+  } catch (e) { avatarCache = ""; console.warn("⚠ 秘書のコマの使い回しを確かめられませんでした(撮り直します):", e.message); }
+}
+if (av && avatarDir !== avatarCache) {
   const page = await browser.newPage({ viewport: { width: 1080, height: 1920 }, deviceScaleFactor: SCALE });
   page.on("pageerror", (e) => console.error("秘書のエラー:", e.message));
   await page.goto(`${HUB}/reel.html`);
   const ok = await page.evaluate(() => window.reelReady());
   if (ok !== true) throw new Error(`リール制作スタジオを開けませんでした: ${ok}`);
   await page.evaluate(([s, t]) => window.reelSetup(s, t), [{ ...spec, avatar: true, theme: "A" }, tl]);
-  const clip = av.clip || (armClip ? { x: 0, y: 0, width: 1080, height: 1000 } : { x: 190, y: 0, width: 700, height: 760 }); // 頭〜胸(腕の身振りがあれば手まで)
   for (let f = 0; f < frames; f++) {
     await page.evaluate((i) => window.reelFrame(i), f);
-    await page.screenshot({ path: join(work, "avatar", `${String(f).padStart(5, "0")}.png`), clip, omitBackground: true });
+    await page.screenshot({ path: join(avatarDir, `${String(f).padStart(5, "0")}.png`), clip, omitBackground: true });
     if (f % 60 === 0) process.stdout.write(`  秘書 ${f}/${frames}\r`);
   }
 }
 await browser.close();
-lap("秘書を1コマずつ撮る", { frames: av ? frames : 0 });
+lap("秘書を1コマずつ撮る", { frames: av ? frames : 0, reused: !!av && avatarDir === avatarCache });
+if (av && avatarCache && avatarDir !== avatarCache) {  // 撮った秘書のコマを、次の書き出しのために残す
+  try {
+    pruneAvatarCache();
+    mkdirSync(dirname(avatarCache), { recursive: true });
+    rmSync(avatarCache, { recursive: true, force: true });
+    try { renameSync(avatarDir, avatarCache); } catch (e) { cpSync(avatarDir, avatarCache, { recursive: true }); }
+    writeFileSync(join(avatarCache, "ok.json"), JSON.stringify({ frames, spec: specPath, at: new Date().toISOString() }));
+    avatarDir = avatarCache;
+  } catch (e) { console.warn("⚠ 秘書のコマを残せませんでした(書き出しは続けます):", e.message); }
+}
 
 // ---- 4. 重ねて動画に ----
 const wav = Buffer.alloc(44 + total * 2);
@@ -157,11 +209,14 @@ mkdirSync(dirname(resolve(outPath)), { recursive: true });
 // 場面・秘書のコマと声を重ねて圧縮する。start〜start+count のコマだけ(カット用)にもできる。座標は 1080 基準 × 倍率
 const encode = (out, start = 0, count = frames) => {
   const a = ["-y", "-loglevel", "error", "-framerate", String(FPS), "-start_number", String(start), "-i", join(work, "scene", "%05d.jpg")];
-  if (av) a.push("-framerate", String(FPS), "-start_number", String(start), "-i", join(work, "avatar", "%05d.png"));
+  if (av) a.push("-framerate", String(FPS), "-start_number", String(start), "-i", join(avatarDir, "%05d.png"));
   a.push("-ss", (start / FPS).toFixed(4), "-t", (count / FPS).toFixed(4), "-i", join(work, "voice.wav"));
   const audioIdx = av ? 2 : 1;
   const base = `[0:v]scale=${OUT_W}:${OUT_H}:flags=lanczos,setsar=1[b]`;
-  if (av) a.push("-filter_complex", `${base};[1:v]scale=${Math.round(avW * SCALE)}:-1:flags=lanczos[a];[b][a]overlay=${Math.round(avX * SCALE)}:${Math.round(av.y * SCALE)}[v]`);
+  // 秘書の絵の「ほぼ透明」の所(透明度 16/255 未満)を完全に透明にしてから重ねる。撮った絵の背景にごく薄い明るい四角が残り、
+  // 重ねると「セナの後ろの薄い四角」に見えていた(2026-12-09 品質管理部・127)。輪郭のなめらかさはほぼ変わらない
+  const avClean = "format=rgba,lutrgb=a='if(lt(val,16),0,val)'";
+  if (av) a.push("-filter_complex", `${base};[1:v]${avClean},scale=${Math.round(avW * SCALE)}:-1:flags=lanczos[a];[b][a]overlay=${Math.round(avX * SCALE)}:${Math.round(av.y * SCALE)}[v]`);
   else a.push("-filter_complex", base.replace("[b]", "[v]"));
   a.push("-map", "[v]", "-map", `${audioIdx}:a`, "-frames:v", String(count));
   a.push("-c:v", "libx264", "-pix_fmt", "yuv420p", ...ENC, "-r", String(FPS), "-c:a", "aac", "-b:a", HQ ? "256k" : "160k", "-movflags", "+faststart", out);
