@@ -325,6 +325,16 @@ TREE_MAX_RUNNING = 3  # 親タスクの木から自動で頼む作業は、同�
 # T-980 = 今日の投稿の書き直しが、期限の先の作業で枠が埋まって待たされていた)。cands は期限の早い順なので、急ぐものから枠を使う
 URGENT_EXTRA = 2
 PARALLEL_KIDS = 2  # 1つの親で同時に進める子の数(部署が違うときだけ。2026-12-08 社長 A)
+# 2026-12-08 社長 A「今夜だけ増やす」: 50週の残りを 12/9 7:00 までに承認待ちにするため、その時刻まで同時に6つ・同じ親の下は3つまで
+BOOST_UNTIL = datetime.datetime(2026, 12, 9, 7, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=9)))
+BOOST_MAX, BOOST_KIDS = 6, 3
+
+
+def _limits() -> tuple:
+    """(同時の上限, 期限が今日のものの上乗せ, 同じ親の下の数)"""
+    if datetime.datetime.now(datetime.timezone.utc) < BOOST_UNTIL:
+        return BOOST_MAX, 0, BOOST_KIDS
+    return TREE_MAX_RUNNING, URGENT_EXTRA, PARALLEL_KIDS
 
 
 async def _advance_trees(tasks: List[dict], running_keys: set, today: datetime.date) -> List[dict]:
@@ -337,6 +347,7 @@ async def _advance_trees(tasks: List[dict], running_keys: set, today: datetime.d
     busy = len([k for k in running_keys if k])
     # 2026-12-08 社長「期限が切れているのに着手されていない。間に合うようにスケジューリングしていない」:
     # 親ごとに先頭の子を1つずつ候補にし、親のない部署のタスクも候補に入れて、期限の早い順(期限切れが先)に空いた枠へ頼む
+    max_run, urgent_extra, par_kids = _limits()
     cands = []
     recent = (today - datetime.timedelta(days=14)).isoformat()
     for parent in tasks:
@@ -401,7 +412,7 @@ async def _advance_trees(tasks: List[dict], running_keys: set, today: datetime.d
                 cands.append((parent, kids, t))
                 depts.append(t.get("assignee"))
                 picked += 1
-            if len(depts) >= PARALLEL_KIDS:
+            if len(depts) >= par_kids:
                 break
     for t in tasks:  # 親も子も逆算プランも無い部署のタスク(これまでは誰も頼まず、期限が過ぎていた)
         if (t["status"] == "未着手" and not t.get("parent") and not t.get("children") and t["key"] not in in_plan
@@ -416,7 +427,7 @@ async def _advance_trees(tasks: List[dict], running_keys: set, today: datetime.d
         due0 = (t.get("_due") or t.get("due") or "")[:10]
         due0 = "" if due0 == "9999" else due0
         urgent = bool(due0) and due0 <= today_s  # 期限が今日か過ぎている(2026-12-08 社長「締め切りが近いものを先に回す仕組み」)
-        if busy >= TREE_MAX_RUNNING + (URGENT_EXTRA if urgent else 0):
+        if busy >= max_run + (urgent_extra if urgent else 0):
             if urgent:
                 continue  # 急ぐ枠も埋まっていたら、次の見回りで(期限の遅いものは待つ)
             break
