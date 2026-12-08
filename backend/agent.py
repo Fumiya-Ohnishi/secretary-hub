@@ -447,6 +447,12 @@ def _run_job(job_id: str):
                 except Exception:
                     pass
                 await company.update_task(key, status=status, append_note=f"{note}({job['finished'][5:16]})")
+                if status in ("完了", "承認待ち"):
+                    try:  # 同じ作業の「(再開)」などの別の回が開いたままにならないよう閉じる(2026-12-08 社長 A)
+                        import stale_tasks
+                        await stale_tasks.close_siblings(key)
+                    except Exception as e:
+                        print("同じ作業の別の回を閉じられませんでした:", e)
                 try:  # 待たせていた「続き」の作業を始める(または、やり直しに答えを入れる)
                     await release_resumes(key, status)
                 except Exception as e:
