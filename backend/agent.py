@@ -309,20 +309,30 @@ def _record_handoffs(job: dict):
 EDITS_LOCK = threading.Lock()
 
 
+_edits_holder = {"title": ""}  # いま Edits を使っている作業の件名(順番待ちの札に出す)
+
+
 def _edits_acquire(job: dict):
     if EDITS_LOCK.acquire(blocking=False):
         job["edits_lock"] = True
+        _edits_holder["title"] = job.get("title", "")
         return
+    # 部署の作業の画面に「順番待ち」の札を出す(2026-12-08 社長「順番待ちしてるかわからない」)
+    job["waiting"] = f"Edits の順番待ち(いま使っている作業: {_edits_holder['title'][:40]})"
     job["log"] = (job.get("log") or []) + ["Edits を使う別の映像の作業が終わるのを待っています(Edits は同時に1つの作業だけが使う)"]
     _save_jobs()
     EDITS_LOCK.acquire()
     job["edits_lock"] = True
+    _edits_holder["title"] = job.get("title", "")
+    job.pop("waiting", None)
     job["log"] = job["log"] + ["前の映像の作業が終わったので始めます"]
     _save_jobs()
 
 
 def _edits_release(job: dict):
+    job.pop("waiting", None)
     if job.pop("edits_lock", False):
+        _edits_holder["title"] = ""
         try:
             EDITS_LOCK.release()
         except RuntimeError:
