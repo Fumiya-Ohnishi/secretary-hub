@@ -103,7 +103,7 @@ def _all_criteria(job: dict) -> List[dict]:
             _item("voice_ok", "動画", "声の確認(voice_check)が合格した(P-017)", ["voice_check を動かし、終了コード 0 を確かめる"]),
             _item("audio_in", "動画", "BGM・効果音が書き出した最後のファイルに入っている(reel_format §6 の数字を audio_check.md に残した)",
                   ["md5 で _base と完成が違うことを確かめる", "volumedetect で BGM のすき間と効果音の所を測る"]),
-            _item("reel_cover", "動画", "リールの表紙の画像(9:16 の jpg・プロフィールの一覧の真ん中 3:4 に主役が入る)を書き出し、投稿ファイルに cover_image: <パス> を書いた(2026-12-08 社長「サムネができていない」)",
+            _item("reel_cover", "動画", "リールの表紙(サムネ)をデザイン部が一覧で指が止まる1枚として作り(コマの切り出しで済ませない・P-139)、投稿ファイルに cover_image: <パス> を書いた(playbooks/visual_standard.md「サムネは本気で作る」)",
                   ["表紙の画像のファイルがあるか確かめる", "真ん中 3:4 を切り出して主役の字が読めるか見る"]),
             _item("credits", "動画", "声と BGM のクレジット(「VOICEVOX:名前」「音楽：曲名 / 作者（OpenTracks）」)を画面かキャプションに入れた",
                   ["キャプションと画面の文字を確かめる", "BGM はファイルのタグの曲名と一致する(next_bgm.mjs)"]),
