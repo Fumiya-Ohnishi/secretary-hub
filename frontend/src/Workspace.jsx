@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { createTask, patchTask, getDocs, getDoc, getWorklog, getDocTree, createJob, recordRevenue, recordFollowers, getOrg, resumeTask } from "./api.js";
+import { createTask, patchTask, getDocs, getDoc, getWorklog, getDocTree, createJob, recordRevenue, recordFollowers, getOrg, resumeTask, getProgressBoard } from "./api.js";
 import { Blocks } from "./DocView.jsx";
 import Md from "./Md.jsx";
 import Accounts from "./Accounts.jsx";
@@ -568,6 +568,70 @@ function FolderTree({ tree, q, open, setOpen, docId, setDocId }) {
 }
 
 /* ---------------- 部署の作業 ---------------- */
+/* ---------------- 親タスクごとの進み具合(2026-12-08 社長 B「本当に動いてるの？私の目でも確認できていない」) ----------------
+   「部署の作業」の下の一覧は走っている作業しか出ない。ここは待ち・止まった・頼み直しの間も消えない */
+function ago(iso) {
+  if (!iso) return "";
+  const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (isNaN(m)) return "";
+  if (m < 1) return "たった今";
+  if (m < 60) return `${m}分前`;
+  if (m < 60 * 24) return `${Math.floor(m / 60)}時間前`;
+  return `${Math.floor(m / 60 / 24)}日前`;
+}
+function hm(iso) { return iso ? `${iso.slice(5, 10).replace("-", "/")} ${iso.slice(11, 16)}` : ""; }
+
+function ProgressBoard() {
+  const [b, setB] = useState(null);
+  const [showStale, setShowStale] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    const load = () => getProgressBoard().then((d) => alive && setB(d)).catch(() => {});
+    load();
+    const t = setInterval(load, 30000);
+    return () => { alive = false; clearInterval(t); };
+  }, []);
+  if (!b) return <div className="card pboard muted small">進み具合を読み込み中…</div>;
+  return (
+    <div className="pboard">
+      <h3>親タスクごとの進み具合 <span className="muted small">(30秒ごとに更新・{hm(b.at)})</span></h3>
+      {b.groups.length === 0 && <div className="empty">開いている親タスクはありません。</div>}
+      {b.groups.map((g) => (
+        <div key={g.key} className={`card pgroup ${g.active ? "active" : ""}`}>
+          <div className="pg-head">
+            {g.id && <span className="tid">{g.id}</span>}
+            <strong className="ttl">{g.title}</strong>
+            <span className="muted small">最後に動いた {hm(g.moved)}({ago(g.moved)})</span>
+            {g.stops > 0 && <span className="pstop">止まった {g.stops}回</span>}
+          </div>
+          {g.items.map((i) => (
+            <div key={i.key} className="pitem">
+              <div className="pi-head">
+                {i.id && <span className="tid">{i.id}</span>}
+                <span className="pdept">{i.dept}</span>
+                <span className="pi-ttl">{i.title}</span>
+                <span className={`pstate ${i.job_state ? "run" : ""}`}>{i.job_state || i.status}</span>
+                {i.due && <span className="muted small">期限 {i.due.slice(5).replace("-", "/")}</span>}
+                <span className="muted small">{ago(i.moved)}</span>
+                {(i.stops > 0 || i.restarts > 0) && <span className="pstop">止まった {i.stops}回{i.restarts ? `・再起動 ${i.restarts}回` : ""}</span>}
+              </div>
+              {i.job_waiting && <div className="muted small">⏳ {i.job_waiting}</div>}
+              {i.memo_done && <div className="small"><span className="plabel">いま</span>{i.memo_done} <span className="muted">({hm(i.memo_at)})</span></div>}
+              {(i.memo_next || i.next) && <div className="small muted"><span className="plabel">次</span>{i.memo_next || i.next}</div>}
+            </div>
+          ))}
+        </div>
+      ))}
+      {b.stale.length > 0 && (
+        <div className="muted small pstale">
+          <button className="linklike" onClick={() => setShowStale(!showStale)}>1週間動いていない親 {b.stale.length}件 {showStale ? "▲" : "▼"}</button>
+          {showStale && <ul>{b.stale.map((g) => <li key={g.key}>{g.id && <span className="tid">{g.id}</span>}{g.title}({hm(g.moved)})</li>)}</ul>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Jobs({ jobs, tasks, claudeCli, onChanged, notify }) {
   const taskId = Object.fromEntries((tasks || []).map((t) => [t.key, t.id]));
   const [titles, setTitles] = useState({});
@@ -600,6 +664,8 @@ function Jobs({ jobs, tasks, claudeCli, onChanged, notify }) {
                   placeholder="指示(何を・どこに保存するか)。秘書に話しかけて依頼することもできます" />
         <button className="btn primary" disabled={!form.title.trim() || !form.instruction.trim()}>依頼する</button>
       </form>
+      <ProgressBoard />
+      <h3>作業の記録</h3>
       {jobs.map((j) => (
         <div key={j.id} className={`card job ${j.status}`}>
           <div className="job-head" onClick={() => setOpen(open === j.id ? null : j.id)}>

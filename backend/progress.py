@@ -218,3 +218,108 @@ async def check_all(tasks: Optional[List[dict]] = None) -> List[dict]:
                 continue
         out.append(await check(t["key"], tasks))
     return out
+
+
+# ---------- 進み具合の札(2026-12-08 社長 B「部署の作業でセナのタスク何も行われてないけど本当に動いてるの？私の目でも確認できていない」) ----------
+# 「部署の作業」の欄は、いま走っている作業しか出ない(待ち・止まった・頼み直しの間は消える)。
+# 親タスクごとに、開いている子の「いま何をしているか(引き継ぎメモの最新行)・最後に動いた時刻・止まった回数」を常に出す。
+STOP_WORDS = ("作業が途中で止まりました", "エラーで止まりました")
+RESTART_WORDS = ("再起動で中断",)
+STALE_DAYS = 7
+
+
+def _memo(key: str) -> dict:
+    """引き継ぎメモ(data/handoff/<key>.md)の 済んだことの最後の行・次にやることの最初の行・書いた時刻"""
+    import datetime
+    import re
+    ref = re.sub(r"[^0-9A-Za-z_-]", "_", key)[:48]
+    p = company.COMPANY_DIR / "data" / "handoff" / f"{ref}.md"
+    if not p.exists():
+        return {}
+    try:
+        text = p.read_text(encoding="utf-8")
+    except Exception:
+        return {}
+    sec, done, nxt = "", [], []
+    for line in text.splitlines():
+        if line.startswith("## "):
+            sec = line[3:].strip()
+            continue
+        s = line.strip()
+        if not s.startswith(("- ", "* ")) and not re.match(r"^\d+[.)] ", s):
+            continue
+        s = re.sub(r"^(- |\* |\d+[.)] )", "", s).strip()
+        if sec.startswith("済んだ"):
+            done.append(s)
+        elif sec.startswith("次に"):
+            nxt.append(s)
+    at = datetime.datetime.fromtimestamp(p.stat().st_mtime).isoformat(timespec="minutes")
+    return {"memo_done": done[-1][:160] if done else "", "memo_next": nxt[0][:160] if nxt else "", "memo_at": at}
+
+
+def _job_of(key: str, jobs: List[dict]) -> dict:
+    for j in jobs:  # 新しい順
+        if j.get("task_key") == key:
+            st = j.get("status")
+            state = "順番待ち" if st == "running" and j.get("waiting") else ("作業中" if st == "running" else "")
+            return {"job_state": state, "job_waiting": j.get("waiting", ""),
+                    "job_at": (j.get("finished") or j.get("started") or "")[:16],
+                    "job_last": ((j.get("log") or [""])[-1] or "")[:160]}
+    return {}
+
+
+async def board() -> dict:
+    """開いている子を、一番上の親ごとにまとめる。1週間動いていない親は stale に分ける"""
+    import datetime
+    try:
+        import agent
+        jobs = agent.job_list()
+    except Exception:
+        jobs = []
+    tasks = company._last_tasks.get("tasks")
+    if tasks is None or not company._last_tasks.get("at") or \
+            (datetime.datetime.now() - company._last_tasks["at"]).total_seconds() > 300:
+        tasks = (await company.summary())["tasks"]
+    by_key = {t["key"]: t for t in tasks}
+    running = {j.get("task_key") for j in jobs if j.get("status") == "running"}
+    groups: Dict[str, dict] = {}
+    for t in tasks:
+        if t.get("status") not in OPEN and t["key"] not in running:
+            continue
+        root = root_of(t["key"], by_key)
+        if root == t["key"] and t.get("children"):
+            continue  # 親そのものは見出しに出す(子が開いていれば子の行が出る)
+        note = t.get("note") or ""
+        item = {"key": t["key"], "id": t.get("id", ""), "title": t.get("title", ""), "dept": t.get("assignee", ""),
+                "status": t.get("status", ""), "next": t.get("next", ""), "due": t.get("due") or "",
+                "edited": (t.get("edited") or "")[:16],
+                "stops": sum(note.count(w) for w in STOP_WORDS), "restarts": sum(note.count(w) for w in RESTART_WORDS)}
+        item.update(_memo(t["key"]))
+        item.update(_job_of(t["key"], jobs))
+        # 最後に動いた時刻: 引き継ぎメモ・作業・Notion の更新のうち一番新しいもの(Notion は UTC なので日本時間に直す)
+        ed = item["edited"]
+        try:
+            ed = (datetime.datetime.fromisoformat(t["edited"].replace("Z", "+00:00")).astimezone().replace(tzinfo=None)
+                  .isoformat(timespec="minutes")) if t.get("edited") else ""
+        except Exception:
+            pass
+        item["moved"] = max(ed, item.get("memo_at", ""), item.get("job_at", ""))
+        r = by_key.get(root, t)
+        g = groups.setdefault(root, {"key": root, "id": r.get("id", ""), "title": r.get("title", ""), "items": []})
+        g["items"].append(item)
+    out = []
+    now = datetime.datetime.now()
+    for g in groups.values():
+        g["items"].sort(key=lambda i: (not i.get("job_state"), i.get("due") or "9999"))
+        g["moved"] = max(i["moved"] for i in g["items"])
+        g["stops"] = sum(i["stops"] for i in g["items"])
+        g["active"] = any(i.get("job_state") for i in g["items"])
+        try:
+            g["stale"] = not g["active"] and (now - datetime.datetime.fromisoformat(g["moved"])).days >= STALE_DAYS
+        except Exception:
+            g["stale"] = False
+        out.append(g)
+    out = sorted([g for g in out if g["active"]], key=lambda g: g["moved"], reverse=True) + \
+        sorted([g for g in out if not g["active"]], key=lambda g: g["moved"], reverse=True)
+    return {"groups": [g for g in out if not g["stale"]], "stale": [{k: g[k] for k in ("key", "id", "title", "moved")} for g in out if g["stale"]],
+            "at": now.isoformat(timespec="minutes")}

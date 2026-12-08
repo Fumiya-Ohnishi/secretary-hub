@@ -1145,6 +1145,16 @@ class JobIn(BaseModel):
     instruction: str
 
 
+@app.get("/api/progress/board")
+async def progress_board():
+    """部署の作業の欄の「親タスクごとの進み具合」(2026-12-08 社長 B)"""
+    try:
+        import progress
+        return await progress.board()
+    except Exception as e:
+        return err(e)
+
+
 @app.get("/api/jobs")
 def jobs():
     return {"jobs": agent.job_list(), "claude_cli": bool(shutil.which("claude"))}
