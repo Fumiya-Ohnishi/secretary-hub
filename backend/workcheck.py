@@ -100,6 +100,8 @@ def _all_criteria(job: dict) -> List[dict]:
     if _has(text, VIDEO_WORDS):
         items += [
             _item("video_size", "動画", "縦 9:16 で、決まりの大きさで書き出した(Edits の書き出しは 4K=2160×3840。投稿日まで2日を切った急ぎは 2K=1440×2560 でよい。playbooks/edits_reel.md)", ["ffprobe で幅と高さを測る"]),
+            _item("timing", "動画", "工程ごとの時間の表 content/output/YYYY-WW/_work/timing_<番号>.md を残した(始め・終わり・分。やり直し・待ちも1行ずつ。playbooks/edits_reel.md「工程ごとの時間を残す」2026-12-08 社長 A)",
+                  ["表の行が工程ごとにあるか確かめる", "書き出しの <出力>_timing.json があれば表に合計を写す"]),
             _item("voice_ok", "動画", "声の確認(voice_check)が合格した(P-017)", ["voice_check を動かし、終了コード 0 を確かめる"]),
             _item("audio_in", "動画", "BGM・効果音が書き出した最後のファイルに入っている(reel_format §6 の数字を audio_check.md に残した)",
                   ["md5 で _base と完成が違うことを確かめる", "volumedetect で BGM のすき間と効果音の所を測る"]),
