@@ -56,8 +56,36 @@ def status_of(job: dict) -> str:
 
 
 def _summary(job: dict) -> str:
+    if job.get("summary_ja"):  # 英語で返ってきたまとめを日本語に直したもの(2026-12-08 社長 A)
+        return job["summary_ja"]
     out = (job.get("output") or "").strip()
     return out[-1500:] if out else "(結果の文はありません)"
+
+
+def is_english(text: str) -> bool:
+    """まとめが英語か(ファイル名・リンク・`コード` は数えない)"""
+    t = re.sub(r"`[^`]*`|https?://\S+|\S+/\S+", "", text or "")
+    ja = len(re.findall(r"[\u3040-\u30ff\u4e00-\u9fff]", t))
+    en = len(re.findall(r"[A-Za-z]", t))
+    return en > 80 and en > 2 * ja
+
+
+async def to_japanese(job: dict):
+    """まとめが英語なら、載せる前に日本語に直して job["summary_ja"] に入れる。直せなければそのまま載せる"""
+    text = (job.get("output") or "").strip()[-1500:]
+    if not is_english(text):
+        return
+    try:
+        import agent
+        if not agent.client:
+            return
+        ja = await agent._one_shot(
+            "部署の作業報告(英語)を、社長が読む日本語に直す。中身は足さず・削らず、ファイル名・パス・数字・記号・見出し(## で始まる行)はそのまま残す。"
+            "訳した文だけを返す。", text, max_tokens=2500, model=agent.ROUTINE_MODEL)
+        if ja and not is_english(ja):
+            job["summary_ja"] = ja
+    except Exception:
+        pass
 
 
 def local_note(job: dict, files: List[str], url: str = "") -> str:
@@ -103,6 +131,7 @@ async def publish(job: dict, files: List[str]) -> dict:
     files = [f for f in files if f not in NOISE and Path(f).suffix.lower() not in SKIP_EXT][:40] + \
             [f for f in files if Path(f).suffix.lower() in SKIP_EXT][:20]
     result = {"local": "", "url": ""}
+    await to_japanese(job)
     if notion.configured():
         try:
             day = job["started"][:10]
