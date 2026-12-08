@@ -437,7 +437,8 @@ export default function Content({ week, setWeek, onChanged, notify, onSay, platf
 
   const loadWeeks = () => getContentWeeks().then((r) => {
     setWeeks(r.weeks);
-    if (!week && r.weeks.length) setWeek(r.weeks[0].week);
+    // 開いたときは今週を選ぶ(先の週は企画会議で枠だけ先にできることがある。2026-12-08 社長 A)
+    if (!week && r.weeks.length) setWeek((r.weeks.find((w) => w.week <= (r.current || "")) || r.weeks[0]).week);
   }).catch((e) => notify(e.message, "error"));
   const loadWeek = () => week && getContentWeek(week).then(setData).catch(() => setData(null));
   useEffect(() => { loadWeeks(); }, []);
