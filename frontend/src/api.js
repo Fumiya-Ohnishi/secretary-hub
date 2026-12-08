@@ -30,7 +30,13 @@ export const createJob = (job) => call("POST", "/api/jobs", job);
 
 export const getBriefing = () => call("GET", "/api/briefing");
 export const getContentWeeks = () => call("GET", "/api/content/weeks");
-export const getContentWeek = (week) => call("GET", `/api/content/weeks/${encodeURIComponent(week)}`);
+export const getContentWeek = (week, account, platform) => {
+  const q = new URLSearchParams();
+  if (account) q.set("account", account);
+  if (platform) q.set("platform", platform);
+  const qs = q.toString();
+  return call("GET", `/api/content/weeks/${encodeURIComponent(week)}${qs ? `?${qs}` : ""}`);
+};
 export const decidePost = (path, decision, comment = "") => call("POST", "/api/content/decision", { path, decision, comment });
 export const approveWeek = (week, account) => call("POST", `/api/content/weeks/${encodeURIComponent(week)}/approve${account ? `?account=${encodeURIComponent(account)}` : ""}`);
 export const recordRevenue = (r) => call("POST", "/api/metrics/revenue", r);
