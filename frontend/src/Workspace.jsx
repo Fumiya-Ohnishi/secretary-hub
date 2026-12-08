@@ -568,7 +568,8 @@ function FolderTree({ tree, q, open, setOpen, docId, setDocId }) {
 }
 
 /* ---------------- 部署の作業 ---------------- */
-function Jobs({ jobs, claudeCli, onChanged, notify }) {
+function Jobs({ jobs, tasks, claudeCli, onChanged, notify }) {
+  const taskId = Object.fromEntries((tasks || []).map((t) => [t.key, t.id]));
   const [titles, setTitles] = useState({});
   useEffect(() => {
     getOrg().then((d) => setTitles(Object.fromEntries(Object.values(d.departments).flat().map((m) => [m.name, m.title])))).catch(() => {});
@@ -603,9 +604,12 @@ function Jobs({ jobs, claudeCli, onChanged, notify }) {
         <div key={j.id} className={`card job ${j.status}`}>
           <div className="job-head" onClick={() => setOpen(open === j.id ? null : j.id)}>
             <span className={`job-dot ${j.status}`} />
-            <strong>{j.department_full || j.department + "部"}</strong><span className="ttl">{j.title}</span>
-            <span className="muted small">{j.started.slice(11, 16)}{j.finished ? `〜${j.finished.slice(11, 16)}` : " 作業中…"}</span>
+            <strong>{j.department_full || j.department + "部"}</strong>
+            {taskId[j.task_key] && <span className="tid">{taskId[j.task_key]}</span>}
+            <span className="ttl">{j.title}</span>
+            <span className="muted small">{j.started.slice(11, 16)}{j.finished ? `〜${j.finished.slice(11, 16)}` : j.waiting ? " 順番待ち" : " 作業中…"}</span>
           </div>
+          {j.status === "running" && j.waiting && <div className="muted small job-wait">⏳ {j.waiting}</div>}
           <Activity job={j} titles={titles} />
           {(open === j.id || j.status !== "running") && j.output && (
             <pre className={`job-out ${open === j.id ? "full" : ""}`}>{j.output}</pre>
@@ -680,7 +684,7 @@ export default function Workspace(props) {
         {tab === "docs" && <Docs docId={docId} setDocId={setDocId} notify={notify} />}
         {tab === "goals" && <Goals notify={notify} />}
         {tab === "library" && <Library notify={notify} />}
-        {tab === "jobs" && <Jobs jobs={jobs} claudeCli={health?.claude_cli} onChanged={refresh} notify={notify} />}
+        {tab === "jobs" && <Jobs jobs={jobs} tasks={summary?.tasks || []} claudeCli={health?.claude_cli} onChanged={refresh} notify={notify} />}
         {tab === "chat" && <Chat log={log} logRef={logRef} />}
       </div>
     </section>
