@@ -136,23 +136,96 @@ def _task_from_page(p: dict) -> dict:
     }
 
 
-async def list_tasks() -> List[dict]:
-    tasks, cursor = [], None
+# タスクの一覧を秘書ハブの中に持っておく(2026-12-09 社長「データの取得して表示までの時間とか、タスク承認して反映されるまでの時間とか、当初より遅くなっている」)。
+# 前は画面の表示・タスク1件の検索・更新のたびに、タスク表の全部(1,100件超・100件ずつ12回)を Notion から読み直していた。
+# いまは: 10秒以内ならそのまま返す / それより後は「前に読んだ後に変わった物」だけを読む / 5分ごとに全部を読み直す(消えた物を拾う)
+# 秘書ハブ自身の更新・起票は、その場で一覧にも反映する
+TASKS_FRESH_SEC, TASKS_FULL_SEC = 10, 300
+_tasks: Dict[str, dict] = {}
+_tasks_state = {"at": 0.0, "full_at": 0.0, "since": None}
+_tasks_lock: Optional[asyncio.Lock] = None
+
+
+async def _query_tasks(flt: Optional[dict] = None) -> List[dict]:
+    pages, cursor = [], None
     while True:
-        body = {"page_size": 100}
+        body: dict = {"page_size": 100}
+        if flt:
+            body["filter"] = flt
         if cursor:
             body["start_cursor"] = cursor
         data = await _req("POST", f"/databases/{TASK_DB}/query", json=body)
-        tasks += [_task_from_page(p) for p in data.get("results", []) if not p.get("archived")]
+        pages += data.get("results", [])
         if not data.get("has_more"):
-            break
+            return pages
         cursor = data.get("next_cursor")
 
-    def order(t):
-        m = re.search(r"\d+", t["id"] or "")
-        return int(m.group()) if m else 9999
 
-    return sorted(tasks, key=order)
+def _order(t: dict) -> int:
+    m = re.search(r"\d+", t["id"] or "")
+    return int(m.group()) if m else 9999
+
+
+def _copies() -> List[dict]:
+    out = []
+    for t in sorted(_tasks.values(), key=_order):
+        c = dict(t)
+        c["parent"], c["children"] = list(t["parent"]), list(t["children"])
+        out.append(c)
+    return out
+
+
+def _remember(t: dict) -> dict:
+    if _tasks_state["full_at"]:  # 一覧を一度読んだ後だけ(読む前に一部だけ持つと、全部そろっていると勘違いする)
+        _tasks[t["key"]] = dict(t)
+    return t
+
+
+async def list_tasks(fresh: bool = False) -> List[dict]:
+    global _tasks_lock
+    loop_now = asyncio.get_running_loop().time()
+    if _tasks and not fresh and loop_now - _tasks_state["at"] < TASKS_FRESH_SEC:
+        return _copies()
+    if _tasks_lock is None:
+        _tasks_lock = asyncio.Lock()
+    async with _tasks_lock:  # 同時に何か所から呼ばれても、Notion を読むのは1回
+        loop_now = asyncio.get_running_loop().time()
+        if _tasks and not fresh and loop_now - _tasks_state["at"] < TASKS_FRESH_SEC:
+            return _copies()
+        started = datetime.datetime.now(datetime.timezone.utc)
+        if not _tasks_state["full_at"] or loop_now - _tasks_state["full_at"] > TASKS_FULL_SEC:
+            pages = await _query_tasks()
+            _tasks.clear()
+            for p in pages:
+                if not p.get("archived") and not p.get("in_trash"):
+                    t = _task_from_page(p)
+                    _tasks[t["key"]] = t
+            _tasks_state["full_at"] = loop_now
+        else:
+            # Notion の最後に動いた時刻は分の単位なので、前に読んだ時刻の2分前から読む
+            since = (_tasks_state["since"] - datetime.timedelta(minutes=2)).isoformat()
+            pages = await _query_tasks({"timestamp": "last_edited_time", "last_edited_time": {"on_or_after": since}})
+            changed = set()
+            for p in pages:
+                key = p["id"].replace("-", "")
+                if p.get("archived") or p.get("in_trash"):
+                    _tasks.pop(key, None)
+                    continue
+                t = _task_from_page(p)
+                _tasks[key] = t
+                changed.add(key)
+            # 親の「子の残り」(数式)は子が変わっても親の最後に動いた時刻が変わらないので、変わった子の親を読み直す
+            parents = {pid for k in changed for pid in _tasks[k]["parent"]} - changed
+            for pid in list(parents)[:40]:
+                try:
+                    p = await _req("GET", f"/pages/{pid}")
+                    if not p.get("archived") and not p.get("in_trash"):
+                        _tasks[pid] = _task_from_page(p)
+                except NotionError:
+                    pass
+        _tasks_state["since"] = started
+        _tasks_state["at"] = loop_now
+        return _copies()
 
 
 def valid_date(value: str) -> str:
@@ -203,7 +276,7 @@ async def update_task(key: str, status: Optional[str] = None, note: Optional[str
     if note is not None:
         props["備考"] = {"rich_text": _text(note)}
     page = await _req("PATCH", f"/pages/{key}", json={"properties": props})
-    return _task_from_page(page)
+    return _remember(_task_from_page(page))
 
 
 _last_id = 0
@@ -244,7 +317,7 @@ async def create_task(title: str, assignee: str = "秘書", due: Optional[str] =
     if blocks:  # ページの本文(確認の中身を、開いてすぐ読める形で)
         body["children"] = blocks[:90]
     page = await _req("POST", "/pages", json=body)
-    return _task_from_page(page)
+    return _remember(_task_from_page(page))
 
 
 # ---------- 資料(ページ) ----------

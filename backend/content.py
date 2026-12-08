@@ -102,7 +102,39 @@ def account_id(v: str) -> str:
     return "main"
 
 
+# 画面の表示を速くする(2026-12-09 社長「データの取得して表示までの時間が当初より遅くなっている」):
+# 投稿ファイルの読み取りと、画像・動画があるかの確かめを、しばらく覚えておく。前は表示のたびに約1,300個のファイルを
+# Google ドライブの上で1つずつ確かめ、見つからない物はドライブの週フォルダを中まで全部探していた
+import time as _time
+CACHE_SEC = 60
+_post_cache: Dict[str, tuple] = {}
+_exists_cache: Dict[str, tuple] = {}
+_copy_index: Dict[str, tuple] = {}
+_media_dir_cache: Dict[str, tuple] = {}
+
+
+def clear_caches():
+    """投稿ファイルを書き換えた直後など、覚えた物を捨てて読み直させる"""
+    _post_cache.clear()
+    _exists_cache.clear()
+    _copy_index.clear()
+
+
 def _post(path: Path) -> dict:
+    try:
+        st = path.stat()
+        key = str(path)
+        hit = _post_cache.get(key)
+        if hit and hit[0] == (st.st_mtime_ns, st.st_size) and _time.monotonic() - hit[1] < CACHE_SEC:
+            return json.loads(hit[2])
+    except OSError:
+        return _post_raw(path)
+    post = _post_raw(path)
+    _post_cache[key] = ((st.st_mtime_ns, st.st_size), _time.monotonic(), json.dumps(post, ensure_ascii=False))
+    return post
+
+
+def _post_raw(path: Path) -> dict:
     meta, body = parse(path.read_text())
     secs = sections(body)
     assets = [a.strip() for a in meta.get("assets", "").split(",") if a.strip()]
@@ -199,11 +231,16 @@ VIDEO_EXT = {".mp4", ".mov", ".webm"}
 
 
 def _exists(rel: str) -> bool:
+    hit = _exists_cache.get(rel)
+    if hit and _time.monotonic() - hit[0] < CACHE_SEC:
+        return hit[1]
     try:
         safe_path(rel)
-        return True
+        ok = True
     except Exception:
-        return False
+        ok = False
+    _exists_cache[rel] = (_time.monotonic(), ok)
+    return ok
 
 
 def _media(meta: Dict[str, str], assets: List[str]) -> Tuple[List[dict], Optional[dict], str]:
@@ -289,6 +326,15 @@ MEDIA_EXT = {".png", ".jpg", ".jpeg", ".mp4", ".mov", ".webp", ".gif", ".mp3", "
 
 
 def media_dir() -> Optional[Path]:
+    hit = _media_dir_cache.get("v")
+    if hit and _time.monotonic() - hit[0] < CACHE_SEC:
+        return hit[1]
+    v = _media_dir_raw()
+    _media_dir_cache["v"] = (_time.monotonic(), v)
+    return v
+
+
+def _media_dir_raw() -> Optional[Path]:
     """完成した画像・動画の置き場所(Google ドライブ)。
     .env の MEDIA_DIR、無ければ Mac の Google ドライブ アプリの同期フォルダ(マイドライブ/AI会社/投稿素材)を探す"""
     env = os.getenv("MEDIA_DIR", "").strip()
@@ -787,15 +833,22 @@ def _copy_of(md: Path, rel: str) -> Optional[Path]:
     parts = rel[len("content/output/"):].split("/")
     if not parts or not WEEK_RE.match(parts[0]):
         return None
-    for mf in (md / parts[0] / POST_DIR_NAME).glob(f"**/{MANIFEST}"):
-        try:
-            files = json.loads(mf.read_text(encoding="utf-8")).get("files") or {}
-        except Exception:
-            continue
-        for fname, orig in files.items():
-            if orig == rel and (mf.parent / fname).is_file():
-                return mf.parent / fname
-    return None
+    # 週ごとに「元のパス → 投稿ごとの写し」の一覧を1回だけ作って覚える(ファイル1つごとにドライブを探さない)
+    wk = str(md / parts[0])
+    hit = _copy_index.get(wk)
+    if not hit or _time.monotonic() - hit[0] >= CACHE_SEC:
+        idx: Dict[str, Path] = {}
+        for mf in (md / parts[0] / POST_DIR_NAME).glob(f"**/{MANIFEST}"):
+            try:
+                files = json.loads(mf.read_text(encoding="utf-8")).get("files") or {}
+            except Exception:
+                continue
+            for fname, orig in files.items():
+                idx.setdefault(orig, mf.parent / fname)
+        hit = (_time.monotonic(), idx)
+        _copy_index[wk] = hit
+    c = hit[1].get(rel)
+    return c if c and c.is_file() else None
 
 
 def safe_path(rel: str) -> Path:
@@ -820,6 +873,7 @@ def safe_path(rel: str) -> Path:
 
 # ---------- 社長の判断の書き込み ----------
 def _set_status(rel: str, status: str, comment: str = "") -> dict:
+    clear_caches()
     path = safe_path(rel)
     if path.suffix != ".md" or not WEEK_RE.match(path.parent.name):
         raise PermissionError("投稿ファイルではありません")
