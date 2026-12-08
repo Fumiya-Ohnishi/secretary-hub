@@ -304,6 +304,31 @@ def _record_handoffs(job: dict):
             f"- {t.get('id')} {DEPT_FULL.get(t.get('dept'), t.get('dept'))}: {t.get('title')}" for t in made)
 
 
+# 映像部の作業は1つずつ(2026-12-08 社長「Edits で import できませんでしたってポップアップが出てた」。
+# セナ(T-960)とおばけ(T-968)のリールの作業が同時に1つの Edits を操作し、片方の読み込みがぶつかっていた)
+EDITS_LOCK = threading.Lock()
+
+
+def _edits_acquire(job: dict):
+    if EDITS_LOCK.acquire(blocking=False):
+        job["edits_lock"] = True
+        return
+    job["log"] = (job.get("log") or []) + ["Edits を使う別の映像の作業が終わるのを待っています(Edits は同時に1つの作業だけが使う)"]
+    _save_jobs()
+    EDITS_LOCK.acquire()
+    job["edits_lock"] = True
+    job["log"] = job["log"] + ["前の映像の作業が終わったので始めます"]
+    _save_jobs()
+
+
+def _edits_release(job: dict):
+    if job.pop("edits_lock", False):
+        try:
+            EDITS_LOCK.release()
+        except RuntimeError:
+            pass
+
+
 def _run_job(job_id: str):
     job = jobs[job_id]
     try:
@@ -325,6 +350,8 @@ def _run_job(job_id: str):
         if not shutil.which("claude"):
             raise RuntimeError("Claude Code CLI が見つかりません。ターミナルで `npm install -g @anthropic-ai/claude-code` → `claude` で一度ログインしてください。")
         _wait_cooldown(job)
+        if job["department"] == "映像":  # Edits は1つのアプリを2つの作業で同時に動かせない(2026-12-08「import できませんでした」が出た)
+            _edits_acquire(job)
         _run_claude_streaming(job, prompt)
         # 一時的な通信のつまずき(Cloudflare の 403・混雑など)は、待ってから自動でやり直す(2026-11-13 社長「このエラー何?」)
         for wait in (60, 180):
@@ -343,6 +370,8 @@ def _run_job(job_id: str):
             _run_claude_streaming(job, prompt)
     except Exception as e:
         job.update(status="error", output=(job.get("output") or "") + f"\n{e}")
+    finally:
+        _edits_release(job)
     if job["status"] == "done":
         _codex_after(job)
     try:  # 完了条件の一覧を確かめる(未合格・書き換えがあれば、完了・承認待ちにしない)
