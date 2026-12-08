@@ -24,7 +24,7 @@ export function StatusBadge({ status }) {
 function fmtDate(d) {
   if (!d) return "—";
   const [, m, day] = d.slice(0, 10).split("-");
-  return `${Number(m)}/${Number(day)}`;
+  return `${Number(m)}/${Number(day)}` + (d.length > 10 ? ` ${d.slice(11, 16)}` : "");
 }
 
 function overdue(t) {
@@ -611,7 +611,7 @@ function ProgressBoard() {
                 <span className="pdept">{i.dept}</span>
                 <span className="pi-ttl">{i.title}</span>
                 <span className={`pstate ${i.job_state === "社長の答え待ち" ? "ask" : i.job_state ? "run" : ""}`}>{i.job_state || i.status}</span>
-                {i.due && <span className="muted small">期限 {i.due.slice(5).replace("-", "/")}</span>}
+                {i.due && <span className="muted small">期限 {i.due.slice(5, 10).replace("-", "/")}{i.due.length > 10 ? " " + i.due.slice(11, 16) : ""}</span>}
                 <span className="muted small">{ago(i.moved)}</span>
                 {(i.stops > 0 || i.restarts > 0) && <span className="pstop">止まった {i.stops}回{i.restarts ? `・再起動 ${i.restarts}回` : ""}</span>}
               </div>

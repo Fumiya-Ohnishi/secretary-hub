@@ -329,6 +329,19 @@ def _record_handoffs(job: dict):
 # 映像部の作業は1つずつ(2026-12-08 社長「Edits で import できませんでしたってポップアップが出てた」。
 # セナ(T-960)とおばけ(T-968)のリールの作業が同時に1つの Edits を操作し、片方の読み込みがぶつかっていた)
 EDITS_LOCK = threading.Lock()
+# 2026-12-08 社長「12/9 7:00 までに全部」: 映像の作業を丸ごと1つずつにすると、台本・場面・書き出しまで待たされていた。
+# Edits の道具を使う直前だけ順番札(EDITS_LOCK_FILE)を取る(tools/edits_gate.py をフックで呼ぶ)。札は作業の終わりに外す
+EDITS_LOCK_FILE = DATA_DIR / "edits.lock"
+try:
+    EDITS_LOCK_FILE.unlink()  # 秘書ハブの起動時は、前の作業の札が残っていても外す(作業はもう動いていない)
+except FileNotFoundError:
+    pass
+
+
+def _edits_gate_settings() -> str:
+    gate = Path(__file__).resolve().parent.parent / "tools" / "edits_gate.py"
+    return json.dumps({"hooks": {"PreToolUse": [{"matcher": "mcp__edits__.*", "hooks": [
+        {"type": "command", "command": f'"{sys.executable}" "{gate}"', "timeout": 4 * 3600}]}]}})
 
 
 _edits_holder = {"title": ""}  # いま Edits を使っている作業の件名(順番待ちの札に出す)
@@ -353,6 +366,11 @@ def _edits_acquire(job: dict):
 
 def _edits_release(job: dict):
     job.pop("waiting", None)
+    try:
+        if EDITS_LOCK_FILE.read_text().strip() == job.get("id"):
+            EDITS_LOCK_FILE.unlink()
+    except FileNotFoundError:
+        pass
     if job.pop("edits_lock", False):
         _edits_holder["title"] = ""
         try:
@@ -382,8 +400,8 @@ def _run_job(job_id: str):
         if not shutil.which("claude"):
             raise RuntimeError("Claude Code CLI が見つかりません。ターミナルで `npm install -g @anthropic-ai/claude-code` → `claude` で一度ログインしてください。")
         _wait_cooldown(job)
-        if job["department"] == "映像":  # Edits は1つのアプリを2つの作業で同時に動かせない(2026-12-08「import できませんでした」が出た)
-            _edits_acquire(job)
+        # Edits は1つのアプリを2つの作業で同時に動かせない(2026-12-08「import できませんでした」が出た)。
+        # 順番は Edits の道具を使う直前に tools/edits_gate.py が取る(作業の丸ごとは待たせない)
         _run_claude_streaming(job, prompt)
         # 一時的な通信のつまずき(Cloudflare の 403・混雑など)は、待ってから自動でやり直す(2026-11-13 社長「このエラー何?」)
         for wait in (60, 180):
@@ -919,9 +937,11 @@ def _run_claude_streaming(job: dict, prompt: str):
     job.setdefault("log", [])
     proc = subprocess.Popen(["claude", "-p", prompt, "--model", job_model(job), "--permission-mode", "acceptEdits",
                              "--output-format", "stream-json", "--verbose", *_extra_dirs(),
-                             "--allowedTools", *ALLOWED_TOOLS, "--disallowedTools", *DISALLOWED_TOOLS],
+                             "--allowedTools", *ALLOWED_TOOLS, "--disallowedTools", *DISALLOWED_TOOLS,
+                             "--settings", _edits_gate_settings()],
                             cwd=str(company.COMPANY_DIR), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            text=True, encoding="utf-8", errors="replace", env=_job_env())
+                            text=True, encoding="utf-8", errors="replace",
+                            env={**_job_env(), "HUB_JOB_ID": job.get("id", ""), "HUB_EDITS_LOCK": str(EDITS_LOCK_FILE)})
     limit_min = _job_timeout_min()
     timed_out = threading.Event()
     disk_full = threading.Event()
@@ -1120,6 +1140,16 @@ def start_job(department: str, instruction: str, title: str, task_key: Optional[
 
 
 def job_list() -> List[dict]:
+    try:  # Edits の順番待ち(tools/edits_gate.py が待つ間に置く印)を画面の札に出す
+        holder = EDITS_LOCK_FILE.read_text().strip() if EDITS_LOCK_FILE.exists() else ""
+        for j in jobs.values():
+            if j.get("status") == "running" and (DATA_DIR / f"edits_wait_{j.get('id')}").exists():
+                ht = (jobs.get(holder) or {}).get("title", "")
+                j["waiting"] = f"Edits の順番待ち(いま使っている作業: {ht[:40]})"
+            elif j.get("waiting", "").startswith("Edits の順番待ち"):
+                j.pop("waiting", None)
+    except Exception:
+        pass
     return sorted(jobs.values(), key=lambda j: j["started"], reverse=True)
 
 
