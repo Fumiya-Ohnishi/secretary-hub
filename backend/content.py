@@ -288,12 +288,22 @@ def _split_versions(platform: str, media: List[dict]) -> Tuple[List[dict], List[
     return media, other
 
 
-def list_weeks() -> List[dict]:
+def recent_from_week() -> str:
+    """画面で見る範囲の最初の週(先月1日の週)。2026-12-09 社長「対象の月とか対象の週だけ見るようにしたら」"""
+    today = datetime.date.today()
+    first_prev = (today.replace(day=1) - datetime.timedelta(days=1)).replace(day=1)
+    y, w, _ = first_prev.isocalendar()
+    return f"{y}-{w:02d}"
+
+
+def list_weeks(all_weeks: bool = False) -> List[dict]:
+    """投稿の週の一覧(新しい順)。画面用は先月から先だけ(all_weeks=True で全部。片づけ・マガジン・数字の取り込み用)"""
     d = drafts_dir()
     if not d.exists():
         return []
     weeks = []
-    for wd in sorted((p for p in d.iterdir() if p.is_dir() and WEEK_RE.match(p.name)), reverse=True):
+    start = "" if all_weeks else recent_from_week()
+    for wd in sorted((p for p in d.iterdir() if p.is_dir() and WEEK_RE.match(p.name) and p.name >= start), reverse=True):
         posts = [_post(p) for p in sorted(wd.glob("[0-9]*.md"))]
         meta, _ = parse((wd / "_week.md").read_text()) if (wd / "_week.md").exists() else ({}, "")
         counts: Dict[str, int] = {}
@@ -682,7 +692,7 @@ def _posted_plan(root: Optional[Path]) -> Tuple[List[Path], List[Path]]:
     folders: List[Path] = []
     if not root:
         return originals, folders
-    for post in all_posts():
+    for post in all_posts(all_weeks=True):
         if post.get("status") != "投稿済み":
             continue
         days = _days_since(post.get("posted") or "")
@@ -718,7 +728,7 @@ def _keep_targets() -> Tuple[set, set]:
     """まだ投稿していない投稿(下書き・承認待ち・承認済みなど。投稿済みでも写しの無いもの)が使う画像・動画(content/output/ からの相対)と、その投稿ごとのフォルダ"""
     files, folders = set(), set()
     md = media_dir()
-    for post in all_posts():
+    for post in all_posts(all_weeks=True):
         if post.get("status") == "投稿済み" and md and (md / post["week"] / POST_DIR_NAME / post_folder_name(post)).is_dir():
             continue  # 投稿済みで「投稿ごと」の写しがあるものだけ、元を消してよい(写しが無ければ元を残す)
         for rel in [m["path"] for m in post.get("media") or []] + ([post["cover"]["path"]] if (post.get("cover") or {}).get("path") else []):
@@ -946,9 +956,10 @@ def summary_text() -> str:
 
 
 # ---------- 投稿アシスタント・カレンダー ----------
-def all_posts() -> List[dict]:
+def all_posts(all_weeks: bool = False) -> List[dict]:
+    """投稿の一覧。画面用は先月から先の週だけ(all_weeks=True で全部)"""
     out = []
-    for w in list_weeks():
+    for w in list_weeks(all_weeks):
         try:
             for p in get_week(w["week"])["posts"]:
                 out.append({**p, "week": w["week"], "theme": w["theme"]})

@@ -161,6 +161,38 @@ async def _query_tasks(flt: Optional[dict] = None) -> List[dict]:
         cursor = data.get("next_cursor")
 
 
+def _scope_filter() -> dict:
+    """読むタスクの範囲(2026-12-09 社長「対象の月とか対象の週だけ見るようにしたら」): 終わっていないタスクは全部、
+    終わったタスク(完了・承認済み)は先月1日より後に動いた物だけ。古い終わったタスクは読まない"""
+    today = datetime.date.today()
+    first_prev = (today.replace(day=1) - datetime.timedelta(days=1)).replace(day=1)
+    return {"or": [
+        {"and": [{"property": "ステータス", "select": {"does_not_equal": "完了"}},
+                 {"property": "ステータス", "select": {"does_not_equal": "承認済み"}}]},
+        {"timestamp": "last_edited_time", "last_edited_time": {"on_or_after": first_prev.isoformat()}},
+    ]}
+
+
+async def fetch_task(ref: str) -> Optional[dict]:
+    """覚えている一覧に無いタスク(古い終わったタスクなど)を、Notion に直接聞く。ページIDか「T-123」"""
+    pid = page_id_from(ref) if ref else None
+    try:
+        if pid:
+            p = await _req("GET", f"/pages/{pid}")
+            return None if p.get("archived") or p.get("in_trash") else _task_from_page(p)
+        m = re.search(r"\d+", ref or "")
+        if not m:
+            return None
+        for tid in {f"T-{int(m.group()):03d}", f"T-{int(m.group())}"}:
+            data = await _req("POST", f"/databases/{TASK_DB}/query",
+                              json={"page_size": 1, "filter": {"property": "ID", "rich_text": {"equals": tid}}})
+            if data.get("results"):
+                return _task_from_page(data["results"][0])
+    except NotionError:
+        return None
+    return None
+
+
 def _order(t: dict) -> int:
     m = re.search(r"\d+", t["id"] or "")
     return int(m.group()) if m else 9999
@@ -194,7 +226,7 @@ async def list_tasks(fresh: bool = False) -> List[dict]:
             return _copies()
         started = datetime.datetime.now(datetime.timezone.utc)
         if not _tasks_state["full_at"] or loop_now - _tasks_state["full_at"] > TASKS_FULL_SEC:
-            pages = await _query_tasks()
+            pages = await _query_tasks(_scope_filter())
             _tasks.clear()
             for p in pages:
                 if not p.get("archived") and not p.get("in_trash"):

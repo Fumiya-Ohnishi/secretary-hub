@@ -132,6 +132,10 @@ async def find_task(ref: str) -> dict:
         tm = re.search(r"\d+", t["id"] or "")
         if num and tm and int(tm.group()) == int(num.group()):
             return t
+    if notion.configured():  # 画面で見る範囲の外(古い終わったタスク)は Notion に直接聞く
+        t = await notion.fetch_task(ref)
+        if t:
+            return t
     raise KeyError(f"タスク {ref} が見つかりません")
 
 
