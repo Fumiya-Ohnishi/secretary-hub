@@ -6,6 +6,7 @@ Notion で「AI会社」ページにそのインテグレーションを接続�
 """
 import datetime
 import asyncio
+import weakref
 import os
 import re
 from typing import Dict, List, Optional
@@ -143,7 +144,9 @@ def _task_from_page(p: dict) -> dict:
 TASKS_FRESH_SEC, TASKS_FULL_SEC = 10, 300
 _tasks: Dict[str, dict] = {}
 _tasks_state = {"at": 0.0, "full_at": 0.0, "since": None}
-_tasks_lock: Optional[asyncio.Lock] = None
+# 読む順番の札は、イベントループごとに1つ(2026-12-09: 作業のあとの起票は別のスレッドの別のループで動く。1つの札を
+# 使い回すと「bound to a different event loop」で失敗し、他の部署への依頼が1件もタスクにならなかった)
+_tasks_locks: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()
 
 
 async def _query_tasks(flt: Optional[dict] = None) -> List[dict]:
@@ -214,13 +217,14 @@ def _remember(t: dict) -> dict:
 
 
 async def list_tasks(fresh: bool = False) -> List[dict]:
-    global _tasks_lock
-    loop_now = asyncio.get_running_loop().time()
+    loop = asyncio.get_running_loop()
+    loop_now = loop.time()
     if _tasks and not fresh and loop_now - _tasks_state["at"] < TASKS_FRESH_SEC:
         return _copies()
-    if _tasks_lock is None:
-        _tasks_lock = asyncio.Lock()
-    async with _tasks_lock:  # 同時に何か所から呼ばれても、Notion を読むのは1回
+    lock = _tasks_locks.get(loop)
+    if lock is None:
+        lock = _tasks_locks[loop] = asyncio.Lock()
+    async with lock:  # 同時に何か所から呼ばれても、Notion を読むのは1回
         loop_now = asyncio.get_running_loop().time()
         if _tasks and not fresh and loop_now - _tasks_state["at"] < TASKS_FRESH_SEC:
             return _copies()

@@ -335,6 +335,7 @@ def _record_handoffs(job: dict):
         made = asyncio.run(handoffs.from_job(job))
     except Exception as e:
         job["output"] = (job.get("output") or "") + f"\n\n(他の部署への依頼をタスクにできませんでした: {str(e)[:120]})"
+        print("他の部署への依頼をタスクにできませんでした:", e)
         return
     if made:
         job["handoff_tasks"] = [{"id": t.get("id"), "key": t.get("key"), "dept": t.get("dept")} for t in made]
