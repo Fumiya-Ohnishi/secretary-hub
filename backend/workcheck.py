@@ -62,6 +62,9 @@ HUB_NA = "秘書ハブ: この工程では作らない"
 # 「投稿の形」「AI製の表示」が未合格になって、終わった作業が頼み直されていた。投稿ファイルを作らない部署には投稿の項目を当てない
 NO_POST = ("分析", "戦略", "人事", "経理")  # 収益化部は有料 note の原稿を作ることがあるので外す
 POST_ITEMS = ("format", "ai_label", "magazine", "images", "qa", "image_size")
+# 2026-12-09: 有料note班のリサ(調べ)の工程に「投稿ファイルに magazine: を書いた」が付き、調べは終わっていたのに止まった。
+# リサ・コーセイ・文蔵は引き継ぎメモ(1_research.md・2_design.md・3_body.md)を作るだけで、投稿ファイルはせつこがまとめる
+PAID_PRE_STEPS = ("note-researcher", "note-architect", "note-body-writer")
 
 
 def _not_for(job: dict, item_id: str, category: str) -> str:
@@ -69,6 +72,8 @@ def _not_for(job: dict, item_id: str, category: str) -> str:
     dept = job.get("department", "")
     if dept in NO_POST and (item_id in POST_ITEMS or category in ("動画", "画像")):
         return f"投稿ファイル・画像・動画は作る部署の工程で作る({DEPT_JA.get(dept, dept)}は作らない)"
+    if item_id in POST_ITEMS and _has(f"{job.get('title', '')} {job.get('instruction', '')}", PAID_PRE_STEPS):
+        return "有料note班の調べ・設計・本編の工程は投稿ファイルを作らない(投稿ファイルはせつこの工程でまとめる)"
     if item_id == "qa" and (job.get("qa_step") or dept == "品質管理"):
         return "品質管理部の点検は、この後の別の工程で受ける" if dept != "品質管理" else "品質管理部の作業そのもの"
     if category == "動画" and dept in NO_VIDEO:
