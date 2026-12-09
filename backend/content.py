@@ -177,11 +177,16 @@ def _post_raw(path: Path) -> dict:
         "cover_note": cover_note,
         "sections": secs,
         "caption": next((s["text"] for s in secs if "キャプション" in s["title"]), ""),
+        "parts": [],
         "article": _article(meta, secs) if meta.get("platform") == "note" or meta.get("format") == "article" else None,
         "week": path.parent.name,
         "price": meta.get("price", ""),
         "magazine": meta.get("magazine", ""),  # 2026-11-16: 入れる note のマガジン(なし=入れない)
     }
+    if d["format"] == "thread" or d["platform"] == "threads":
+        d["parts"] = thread_parts(d["caption"], secs)
+        if d["parts"]:
+            d["caption"] = "\n---\n".join(d["parts"])  # 画面の「本文をコピー」・ドライブのキャプション.txt にも本文が入るように
     if d["platform"] == "note":
         try:
             import magazines
@@ -194,6 +199,56 @@ def _post_raw(path: Path) -> dict:
     except Exception:
         d["account_short"] = d["account"]
     return d
+
+
+THREAD_HEAD = re.compile(r"投稿目|本投稿|返信|本文")
+
+
+def _h3_parts(text: str, only_posts: bool = False) -> List[str]:
+    """「### 見出し」ごとに分けた本文(見出しの行は外す。最初の ### より前は捨てる)。
+    only_posts=True なら、見出しが「1投稿目」「本投稿」「返信」「本文」の物だけ(台本の中の点検メモなどは外す)"""
+    parts, cur = [], None
+    for line in text.splitlines():
+        m = re.match(r"^###\s+(.*)", line)
+        if m:
+            cur = [] if (not only_posts or THREAD_HEAD.search(m.group(1))) else None
+            if cur is not None:
+                parts.append(cur)
+        elif cur is not None:
+            cur.append(line)
+    return [t for t in ("\n".join(p).strip() for p in parts) if t]
+
+
+def _bracket_parts(text: str) -> List[str]:
+    """「【1投稿目】」「【2投稿目(…)】」の行ごとに分けた本文"""
+    parts, cur = [], None
+    for line in text.splitlines():
+        if re.match(r"^【[^】]*投稿[^】]*】\s*$", line.strip()):
+            cur = []
+            parts.append(cur)
+        elif cur is not None:
+            cur.append(line)
+    return [t for t in ("\n".join(p).strip() for p in parts) if t]
+
+
+def thread_parts(caption: str, secs: List[dict]) -> List[str]:
+    """スレッド(X のスレッド・Threads のツリー)の投稿を1つずつに分ける(2026-12-09 社長「本文が出てこない」)。
+    ①キャプションが「### 本投稿」「### 返信」で分かれていればそれ ②「【1投稿目】」の行で分かれていればそれ
+    ③キャプションが「(Threads は本文=台本の3投稿)」のような案内1行だけなら、台本の「### 1投稿目」「### 本文」…
+    ④キャプションが --- で区切られていればそれ"""
+    cap = (caption or "").strip()
+    if re.search(r"(?m)^###\s+", cap):
+        return _h3_parts(cap)
+    br = _bracket_parts(cap)
+    if br:
+        return br
+    if not cap or ("\n" not in cap and cap.startswith(("(", "(")) and cap.endswith((")", ")"))):
+        script = next((x["text"] for x in secs if x["title"].startswith("台本")), "")
+        parts = _h3_parts(script, only_posts=True)
+        if parts:
+            return parts
+    pieces = [t.strip() for t in re.split(r"\n-{3,}\n", cap) if t.strip()]
+    return pieces if len(pieces) > 1 else []
 
 
 # note の記事を「タイトル・本文・ハッシュタグ・社内メモ」に分ける(2026-11-10 社長: どこが記事か分かりにくくコピーしにくい)
