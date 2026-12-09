@@ -337,6 +337,22 @@ def _limits() -> tuple:
     return TREE_MAX_RUNNING, URGENT_EXTRA, PARALLEL_KIDS
 
 
+START_RE = re.compile(r"開始日[::]\s*(\d{4}-\d{2}-\d{2})")
+
+
+def starts_later(t: dict, today: datetime.date) -> bool:
+    """備考に「開始日: YYYY-MM-DD」があり、まだその日になっていない(材料がその日まで出ない作業を早く頼まない。
+    2026-12-09 T-1001: 12/11 の朝の数字が要る作業を 12/8 に頼み、2回止まっていた)"""
+    m = START_RE.search(t.get("note") or "")
+    return bool(m) and m.group(1) > today.isoformat()
+
+
+def _last_stop(t: dict) -> str:
+    note = t.get("note") or ""
+    i = note.rfind("作業が途中で止まりました")
+    return note[i + len("作業が途中で止まりました"):][:80].strip("()。 ") if i >= 0 else ""
+
+
 async def _advance_trees(tasks: List[dict], running_keys: set, today: datetime.date) -> List[dict]:
     """逆算プランの無い親タスクも、子を期限の早い順に1つずつ部署へ頼む(2026-11-15 社長「秘書が次の部署に自動で回して」)。
     - 社長がする子(承認・投稿・数字の報告など)は飛ばす。社長への確認(確認待ち)が残っていれば、その親は待つ
@@ -431,6 +447,8 @@ async def _advance_trees(tasks: List[dict], running_keys: set, today: datetime.d
             if urgent:
                 continue  # 急ぐ枠も埋まっていたら、次の見回りで(期限の遅いものは待つ)
             break
+        if starts_later(t, today):  # 開始日の前は頼まない(次の見回りで見る)
+            continue
         if (t.get("note") or "").count("作業が途中で止まりました") >= 2 or t.get("assignee") not in agent.DEPT_FULL:  # 秘書室の仕事も頼む(これまで親ごと止まっていた)
             continue
         due = due0
@@ -486,9 +504,10 @@ async def run_check(slot: str = "") -> dict:
     except Exception:
         pass
     parents_ready = []  # 締めくくりは上で済ませた(定時チェックでは途中の報告をしない)
-    parents_stalled = [t for t in parents if (t.get("edited") or "") < week_ago]
-    # 工程がエラーで2回止まった(自動のやり直しも失敗した)ものは、止まっているとして知らせる
-    parents_stalled += [t for t in open_t if (t.get("note") or "").count("作業が途中で止まりました") >= 2 and t not in parents_stalled]
+    parents_stalled = [t for t in parents if (t.get("edited") or "") < week_ago and not starts_later(t, datetime.date.today())]
+    # 工程がエラーで2回止まった(自動のやり直しも失敗した)ものは、「1週間動いていない」とは分けて知らせる
+    # (2026-12-09 社長: 今日できた T-1075 が「1週間ほど動きがない」と知らされた)
+    stopped_twice = [t for t in open_t if (t.get("note") or "").count("作業が途中で止まりました") >= 2 and t not in parents_stalled]
 
     facts = {
         "time": slot or datetime.datetime.now().strftime("%H:%M"), "today": today,
@@ -501,9 +520,10 @@ async def run_check(slot: str = "") -> dict:
         "running_jobs": [f"{j['department']}部: {j['title']}" for j in agent.job_list() if j["status"] == "running"],
         "parents_ready": [f"{t['id']} {t['title']}" for t in parents_ready],
         "parents_stalled": [f"{t['id']} {t['title']}(次の一手: {t.get('next') or '未記入'})" for t in parents_stalled],
+        "stopped_twice": [f"{t['id']} {t['title']}(最後に止まった理由: {_last_stop(t)})" for t in stopped_twice],
     }
     # 知らせるのは「社長の判断が要るとき」「締め切りを過ぎたとき」「親タスクが止まっている・締めくくれるとき」だけ(2026-11-15 社長・参考動画)
-    if not (facts["overdue"] or facts["president_waiting"] or facts["parents_ready"] or facts["parents_stalled"]):
+    if not (facts["overdue"] or facts["president_waiting"] or facts["parents_ready"] or facts["parents_stalled"] or facts["stopped_twice"]):
         return {"notification": None, "facts": facts, "skipped": "伝えることが無いので通知しない"}
     text = None
     if agent.API_KEY:
@@ -512,7 +532,8 @@ async def run_check(slot: str = "") -> dict:
                 agent.persona(),
                 f"定時チェック({facts['time']})の結果です。\n{json.dumps(facts, ensure_ascii=False)}\n\n"
                 "社長への通知文を書いてください。伝えるのは、社長の判断が要るもの・締め切りを過ぎたもの・"
-                "子のタスクは終わったのに親が締めくくれていないもの(parents_ready)・1週間動いていない親タスク(parents_stalled)だけ。"
+                "子のタスクは終わったのに親が締めくくれていないもの(parents_ready)・1週間動いていない親タスク(parents_stalled)・"
+                "作業が2回止まって自動では頼み直さないタスク(stopped_twice。「1週間」とは言わず「2回止まった」と書き、止まった理由を短く添える)だけ。"
                 "遅れていて間に合わないものは「今日から動かないと間に合いません」のように先回りして伝える。"
                 "社長にお願いすること(承認など)があれば最後に1つだけ。3文以内の話し言葉。", 1200, model=agent.ROUTINE_MODEL)
             text = agent.split_mood(raw)[0]
@@ -528,6 +549,8 @@ async def run_check(slot: str = "") -> dict:
             parts.append(f"社長の判断待ちが{len(facts['president_waiting'])}件あります。")
         if facts["parents_ready"] or facts["parents_stalled"]:
             parts.append(f"締めくくり待ちの親タスクが{len(facts['parents_ready'])}件、1週間止まっている親タスクが{len(facts['parents_stalled'])}件あります。")
+        if facts["stopped_twice"]:
+            parts.append(f"作業が2回止まって自動では頼み直さないタスクが{len(facts['stopped_twice'])}件あります。")
         text = "".join(parts)
     n = notify(f"{SECRETARY_NAME()}の定時チェック({facts['time']})", text, "check")
     return {"notification": n, "facts": facts}
