@@ -1302,6 +1302,11 @@ TOOLS = [
     _tool("start_posting", "投稿アシスタントを開く。承認済みの投稿を1件ずつ、キャプションのコピー・画像の保存・注意点・"
           "「投稿しました」の順に案内する。社長が「今日の投稿を始めて」「投稿したい」と言ったときに使う。", {}, []),
     _tool("run_check_now", "定時チェック(今日やること・遅れ・自動依頼・社長へのお願い)を今すぐ行う。", {}, []),
+    _tool("run_routine_now", "定例の仕事(週の目標・翌週分の投稿の枠・週次リサーチ・会議など)を、時刻を待たずに今すぐ部署に頼む。"
+          "社長が「週の目標を今すぐやって」のように言ったら使う。id は秘書ハブの定例の一覧(scheduler.ROUTINES)の id。"
+          "分からなければ title に名前の一部を入れる。",
+          {"id": {"type": "string", "description": "定例の id(例: week_goals・main_next_week)。分からなければ空"},
+           "title": {"type": "string", "description": "定例の名前の一部(例: 週の目標)。id が分かれば空でよい"}}, []),
     _tool("remember_preference", "社長の好み・方針(見た目・言葉づかい・やる/やらない・優先順位など)を資料室に記録する。会話の中で社長がそう言ったら自動で使ってよい。"
           "必ず先に、アカウントの軸(コンセプト)と確定済みの好み(会社データの資料室の行)と照らし合わせる。"
           "食い違う・曖昧・言い直しが必要なら needs_check=true(確認待ちに入る。社長に「軸の○○と食い違うので確認させてください」と聞く)。"
@@ -1622,6 +1627,20 @@ async def run_tool(name: str, args: dict, actions: List[dict]) -> str:
         today = datetime.date.today().isoformat()
         n_today = sum(1 for p in posts if p["scheduled"].startswith(today))
         return f"投稿アシスタントを開きました。投稿待ち{len(posts)}件(今日の予定{n_today}件)。"
+
+    if name == "run_routine_now":
+        rid = (args.get("id") or "").strip()
+        if not rid and args.get("title"):
+            hit = [r for r in scheduler.routine_list() if args["title"] in r["title"]]
+            if len(hit) != 1:
+                return "どの定例か決められません。候補: " + "・".join(f"{r['id']}({r['title']})" for r in (hit or scheduler.routine_list()))
+            rid = hit[0]["id"]
+        try:
+            j = scheduler.run_routine_now(rid)
+        except ValueError as e:
+            return f"頼めませんでした: {e}"
+        actions.append({"type": "refresh"})
+        return f"定例「{j.get('title', rid)}」を今すぐ頼みました。"
 
     if name == "run_check_now":
         r = await scheduler.run_check()

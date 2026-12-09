@@ -1,7 +1,7 @@
 import { SHOT, SHOT_TAB } from "./shot.js";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { chatStream } from "./api.js";
-import { getHealth, getSummary, sendChat, decideTask, getBriefing, approveWeek, setScheduler, runCheckNow, runNewsFlash,
+import { getHealth, getSummary, sendChat, decideTask, getBriefing, approveWeek, setScheduler, runCheckNow, runNewsFlash, getRoutines, runRoutine,
          readNotifications, decideRule } from "./api.js";
 import { useSpeechInput, useSpeechOutput, stripTone } from "./speech.js";
 import VideoSena from "./VideoSena.jsx";
@@ -296,6 +296,16 @@ export default function App() {
     setBusy(false);
   };
 
+  // 定例の仕事を今すぐ頼む(2026-12-09 社長: 再起動で止まった週の目標をやり直したい)
+  const [routines, setRoutines] = useState([]);
+  const [routineId, setRoutineId] = useState("week_goals");
+  useEffect(() => { if (settingsOpen && !routines.length) getRoutines().then((r) => setRoutines(r.routines || [])).catch(() => {}); }, [settingsOpen]);
+  const routineNow = async () => {
+    setSettingsOpen(false);
+    try { const r = await runRoutine(routineId); notify(`定例「${r.job?.title || routineId}」を今すぐ頼みました`, "info"); await refresh(); }
+    catch (e) { notify(e.message, "error"); }
+  };
+
   const newsFlashNow = async () => {
     setSettingsOpen(false);
     try { await runNewsFlash(); notify("速報チェックを頼みました。公式の更新情報を集めてから調べます", "info"); await refresh(); }
@@ -519,6 +529,15 @@ export default function App() {
                 <input type="checkbox" checked={!!summary?.scheduler?.auto} onChange={toggleAuto} /></label>
               <button className="btn sm" onClick={checkNow}>今すぐ確認してもらう</button>
               <button className="btn sm" onClick={newsFlashNow}>今すぐAIの新機能を調べてもらう(速報)</button>
+              {routines.length > 0 && (
+                <div className="set-col">
+                  <span>定例の仕事を今すぐ頼む</span>
+                  <select value={routineId} onChange={(e) => setRoutineId(e.target.value)}>
+                    {routines.map((r) => <option key={r.id} value={r.id}>{r.title}({r.department})</option>)}
+                  </select>
+                  <button className="btn sm" onClick={routineNow}>今すぐ実行</button>
+                </div>
+              )}
               <label className="set-row"><span>ハンズフリー</span><input type="checkbox" checked={handsFree} onChange={toggleHandsFree} disabled={!supported} /></label>
               <label className="set-row"><span>呼びかけモード(「{name}、〜」のときだけ反応)</span>
                 <input type="checkbox" checked={wakeWord} onChange={(e) => { setWakeWord(e.target.checked); save("hub-wake", e.target.checked); }} /></label>

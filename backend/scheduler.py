@@ -552,7 +552,9 @@ def _routines_due(now: datetime.datetime, s: dict) -> List[dict]:
     """今日の曜日・時刻を過ぎていて、今日まだ頼んでいない定例の仕事"""
     if not s.get("routines", True):
         return []
-    today, last = now.date().isoformat(), s.get("routine_last", {}) or {}
+    today, last = now.date().isoformat(), dict(s.get("routine_last", {}) or {})
+    for rid in _interrupted_today(today):  # 秘書ハブの再起動で途中で止まった定例は、もう一度頼む(2026-12-09 社長: 週の目標が止まったまま)
+        last.pop(rid, None)
     out = []
     for r in ROUTINES:
         if r.get("needs_goals"):  # 目標が立つまで待つ。遅れたら同じ週の後の平日に頼む(2026-12-07 社長 A)
@@ -567,6 +569,29 @@ def _routines_due(now: datetime.datetime, s: dict) -> List[dict]:
                 and (not r.get("first_week") or now.day <= 7):
             out.append(r)
     return out
+
+
+def _interrupted_today(today: str) -> set:
+    """今日の定例で、いちばん新しい作業が「秘書ハブの再起動で中断」だったもの(動いている・やり直した物は除く)"""
+    try:
+        import agent
+        latest: dict = {}
+        for j in agent.jobs.values():
+            key = j.get("task_key") or ""
+            if key.startswith("routine:") and (j.get("started") or "")[:10] == today:
+                rid = key[len("routine:"):]
+                if rid not in latest or j["started"] > latest[rid]["started"]:
+                    latest[rid] = j
+        return {rid for rid, j in latest.items()
+                if j.get("status") == "error" and "秘書ハブの再起動で中断しました" in (j.get("output") or "")}
+    except Exception:
+        return set()
+
+
+def routine_list() -> List[dict]:
+    """定例の仕事の一覧(画面の「今すぐ実行」用)"""
+    return [{"id": r["id"], "title": r["title"], "department": r.get("department", "")} for r in ROUTINES
+            if not r.get("task_only") and not r.get("notify_only")]
 
 
 def goals_ready(r: dict, d: datetime.date) -> bool:
