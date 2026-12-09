@@ -30,7 +30,10 @@ function until(s, now) {
 }
 
 /** X のスレッドはキャプションを「---」で分ける */
+const isThread = (post) => (post.platform === "x" && post.format === "thread") || (post.platform === "threads" && (post.parts || []).length > 1);
+
 function threadParts(post) {
+  if (post.parts && post.parts.length) return post.parts;  // 秘書ハブが台本・見出しから分けた投稿(2026-12-09)
   return (post.caption || "").split(/\n-{3,}\n/).map((t) => t.trim()).filter(Boolean);
 }
 
@@ -43,7 +46,7 @@ function stepsFor(post) {
     s.push({ id: "preview", label: "投稿の見え方を確認", kind: "preview" });
     if (hasMedia) s.push({ id: "media", label: `画像・動画をスマホに保存(${(post.media || []).filter((m) => m.exists).length}点)`, kind: "media" });
     s.push({ id: "copy", label: "キャプションをコピー", kind: "copy" });
-  } else if (post.platform === "x" && post.format === "thread") {
+  } else if (isThread(post)) {
     threadParts(post).forEach((_, i, a) => s.push({ id: `part${i}`, label: `${i + 1}/${a.length} をコピーして投稿`, kind: "part", index: i }));
   } else if (post.platform === "note" && post.article) {
     s.push({ id: "n-preview", label: "記事の見え方を確認(プレビュー)", kind: "preview" });
@@ -107,7 +110,7 @@ function PostItem({ post, open, onToggle, now, notify, onChanged, onOpenWeek }) 
   const due = otherDay ? "遅れています" : until(post.scheduled, now);
   const late = !posted && (due.endsWith("過ぎています") || due === "遅れています");
   const doneCount = steps.filter(isDone).length;
-  const textPreview = post.platform === "x" && post.format === "thread" ? threadParts(post)
+  const textPreview = isThread(post) ? threadParts(post)
     : post.article ? [`【タイトル】${post.article.title}`, ...post.article.blocks.filter((b) => b.heading).map((b) => `【見出し】${b.heading}`)]
     : [post.caption || ""];
   return (
