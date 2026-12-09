@@ -14,9 +14,12 @@ function parseAsk(note) {
     else if (cur) out[cur] += " / " + part;
   });
   const opts = [];
-  const re = /(?:^|\s|\/)\s*([A-D])[\s):):.]\s*([^/]+?)(?=\s*(?:\/\s*[A-D][\s):):.]|$))/g;
-  let mm;
-  while ((mm = re.exec(out["選択肢"] || ""))) opts.push({ label: mm[1], text: mm[2].trim() });
+  // 区切りは「 / 」(前後に空白)だけ。選択肢の文の「12/11」のような日付の / では切らない(2026-12-09 T-1083 で選択肢が出なかった)
+  (out["選択肢"] || "").split(/\s+\/\s+/).forEach((part) => {
+    const mm = part.trim().match(/^([A-D])[\s):):.]\s*(.+)$/);
+    if (mm) opts.push({ label: mm[1], text: mm[2].trim() });
+    else if (opts.length) opts[opts.length - 1].text += " / " + part.trim();
+  });
   const rec = ((out["おすすめ"] || "").match(/^\s*([A-D])\b/) || (out["おすすめ"] || "").match(/([A-D])(?:案|が|に|で|を|。)/) || [])[1] || "";
   return { ...out, opts, rec };
 }
