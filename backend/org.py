@@ -28,6 +28,17 @@ def members() -> List[dict]:
     return out
 
 
+def manual(name: str) -> dict:
+    """社員の指示書(マニュアル)の本文。組織図の「指示書を見る」で開く(2026-12-09 社長 A)"""
+    for m in members():
+        if m["name"] == name:
+            p = company.COMPANY_DIR / m["file"]
+            meta, body = content.parse(p.read_text())
+            return {"name": name, "pname": m["pname"], "title": m["title"], "department": m["department"],
+                    "model": m["model"], "file": m["file"], "chars": len(body), "body": body.strip()}
+    raise KeyError(name)
+
+
 ORDER = ["秘書室", "経営戦略部", "収益化部", "企画編集部", "ライティング部", "デザイン部", "画像制作部", "映像制作部",
          "SNS運用部", "品質管理部", "データ分析部", "経理・税務部", "広報部", "人事部"]
 

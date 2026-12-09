@@ -82,6 +82,7 @@ export const getToPost = () => call("GET", "/api/content/to_post");
 export const getAllPosts = () => call("GET", "/api/content/posts");
 export const schedulePost = (path, date) => call("POST", "/api/content/schedule", { path, date });
 export const getOrg = () => call("GET", "/api/org");
+export const getManual = (name) => call("GET", `/api/org/manual/${encodeURIComponent(name)}`);
 export const search = (q) => call("GET", `/api/search?q=${encodeURIComponent(q)}`);
 export const getDiagnostics = () => call("GET", "/api/diagnostics");
 export const getAccounts = (account = "main") => call("GET", `/api/accounts?account=${encodeURIComponent(account)}`);
