@@ -1,8 +1,9 @@
 import Office from "./Office.jsx";
 import FloorPlan from "./FloorPlan.jsx";
+import Md from "./Md.jsx";
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 const Office3D = lazy(() => import("./Office3D.jsx"));
-import { getToPost, decidePost, getAllPosts, schedulePost, patchTask, getOrg, search, getDiagnostics, createJob } from "./api.js";
+import { getToPost, decidePost, getAllPosts, schedulePost, patchTask, getOrg, getManual, search, getDiagnostics, createJob } from "./api.js";
 
 const fileUrl = (p) => `/api/content/file?path=${encodeURIComponent(p)}`;
 const FORMAT_JA = { reel: "リール", carousel: "カルーセル", story: "ストーリー", post: "投稿", thread: "スレッド", article: "記事" };
@@ -194,10 +195,30 @@ function MemberStatus({ st }) {
   return <span className="ms idle">待機中 ・ 最近 {hm(st.at)}「{st.desc}」{st.result === "error" ? "(エラー)" : ""}</span>;
 }
 
+/* 社員の指示書(マニュアル)を読む(2026-12-09 社長 A) */
+function ManualView({ name, onClose }) {
+  const [m, setM] = useState(null);
+  const [err, setErr] = useState("");
+  useEffect(() => { getManual(name).then(setM).catch((e) => setErr(e.message)); }, [name]);
+  return (
+    <Modal onClose={onClose} wide>
+      {err ? <p className="muted">{err}</p> : !m ? <div className="empty">読み込み中…</div> : <>
+        <div className="card-head">
+          <h3>{m.pname ? `${m.pname} ・ ${m.title}` : m.title} の指示書</h3>
+          <button className="btn sm" onClick={onClose}>閉じる</button>
+        </div>
+        <p className="muted small">{m.department} ・ {m.file} ・ {m.chars.toLocaleString()}字{m.model ? ` ・ ${m.model}` : ""}</p>
+        <div className="manual-body"><Md text={m.body} /></div>
+      </>}
+    </Modal>
+  );
+}
+
 function DeptDetail({ dept, members, data, onBack, notify, onSay }) {
   const short = SHORT_OF[dept];
   const [form, setForm] = useState({ title: "", instruction: "" });
   const [sending, setSending] = useState(false);
+  const [manual, setManual] = useState("");
   const jobs = data.jobs.filter((j) => (j.department_full || "") === dept || SHORT_OF[dept] === j.department);
   const working = members.filter((m) => data.members[m.name]?.state === "working");
   const send = async (e) => {
@@ -228,9 +249,11 @@ function DeptDetail({ dept, members, data, onBack, notify, onSay }) {
               <div className="muted small">{m.description.replace(`${dept}の${m.title}。`, "")}</div>
               <MemberStatus st={data.members[m.name]} />
             </div>
+            <button className="btn sm" onClick={() => setManual(m.name)}>指示書を見る</button>
           </div>
         ))}
       </section>
+      {manual && <ManualView name={manual} onClose={() => setManual("")} />}
       {short && (
         <form className="card job-form" onSubmit={send}>
           <div className="card-head"><h3>{dept}に依頼する</h3><span className="muted small">担当が作る → 上司がチェック{["企画", "ライティング", "デザイン", "画像", "映像", "SNS運用", "収益化"].includes(short) ? " → 品質管理部が合否" : ""}</span></div>

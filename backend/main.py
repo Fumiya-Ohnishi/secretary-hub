@@ -1370,6 +1370,15 @@ def get_org():
             "members": agent.member_status()}
 
 
+@app.get("/api/org/manual/{name}")
+def get_manual(name: str):
+    """社員の指示書の全文(2026-12-09 社長「この指示書って確認できるところある?」→ A)"""
+    try:
+        return org.manual(name)
+    except KeyError:
+        return JSONResponse({"error": f"社員 {name} が見つかりません"}, status_code=404)
+
+
 @app.get("/api/search")
 async def search(q: str):
     q = q.strip().lower()

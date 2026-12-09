@@ -1315,3 +1315,7 @@ select.status-sel { color-scheme: dark; }
 .pstale ul { margin: 4px 0 0 16px; padding: 0; }
 .linklike { background: none; border: 0; color: inherit; text-decoration: underline; cursor: pointer; padding: 0; font: inherit; }
 .pstate.ask { background: #8a5a12; color: #fff; border-color: transparent; }
+/* 社員の指示書(2026-12-09) */
+.dd-member .om-text { flex: 1; min-width: 0; }
+.dd-member > .btn.sm { align-self: flex-start; white-space: nowrap; }
+.manual-body { line-height: 1.7; }
