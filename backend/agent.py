@@ -28,7 +28,7 @@ import notion
 import scheduler
 
 API_KEY = os.getenv("ANTHROPIC_API_KEY", "").strip()
-MODEL = os.getenv("ANTHROPIC_MODEL", "").strip() or "claude-opus-5-5"
+MODEL = os.getenv("ANTHROPIC_MODEL", "").strip() or "claude-opus-5-6"
 EFFORT = os.getenv("ANTHROPIC_EFFORT", "low").strip()  # 会話は速さ優先
 # 決まった短い仕事(定時チェックの通知文・確認事項の取り出し・差し戻しの繰り返し判定)は安いモデルで(2026-11-13 社長が案A)
 ROUTINE_MODEL = os.getenv("ANTHROPIC_ROUTINE_MODEL", "").strip() or "claude-haiku-5-5"
@@ -36,7 +36,7 @@ SECRETARY_NAME = os.getenv("SECRETARY_NAME", "セナ")
 
 # 新しい世代のモデルだけが受け付ける設定(古いモデル名が .env に残っていても動くように分ける)
 EFFORT_MODELS = ("claude-opus-5", "claude-fable-5", "claude-sonnet-5", "claude-haiku-5", "claude-mythos-5")
-FALLBACK_MODELS = ("claude-opus-5-5", "claude-opus-5", "claude-fable-5-1", "claude-sonnet-5-5")
+FALLBACK_MODELS = ("claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-opus-5", "claude-fable-5-1", "claude-sonnet-5-5")
 
 client = anthropic.AsyncAnthropic(api_key=API_KEY) if API_KEY else None
 
@@ -48,7 +48,7 @@ USAGE_FILE = DATA_DIR / "usage.json"
 _lock = threading.Lock()
 
 # 1Mトークンあたりの料金(米ドル: 入力, 出力)。一覧に無いモデルは Opus と同じとみなす
-PRICES = {"claude-opus-5-5": (4, 20), "claude-opus-5": (5, 25), "claude-fable-5-1": (10, 50), "claude-fable-5": (10, 50),
+PRICES = {"claude-opus-5-6": (4, 20), "claude-sonnet-5-6": (2, 10), "claude-opus-5-5": (4, 20), "claude-opus-5": (5, 25), "claude-fable-5-1": (10, 50), "claude-fable-5": (10, 50),
           "claude-sonnet-5-5": (2, 10), "claude-sonnet-5": (2, 10), "claude-haiku-5-5": (0.1, 0.5),
           "claude-sonnet-4-6": (3, 15), "claude-sonnet-4-5": (3, 15), "claude-haiku-4-5": (1, 5)}
 USD_JPY = float(os.getenv("USD_JPY", "150"))
@@ -78,7 +78,7 @@ def add_usage(resp):
     inp = fresh + cache_read + cache_write
     out = getattr(u, "output_tokens", 0) or 0
     used = getattr(resp, "model", "") or MODEL
-    pin, pout = next((v for k, v in PRICES.items() if used.startswith(k)), PRICES.get(MODEL, PRICES["claude-opus-5-5"]))
+    pin, pout = next((v for k, v in PRICES.items() if used.startswith(k)), PRICES.get(MODEL, PRICES["claude-opus-5-6"]))
     month = datetime.date.today().strftime("%Y-%m")
     data = _load_json(USAGE_FILE, {})
     m = data.setdefault(month, {"input": 0, "output": 0, "usd": 0.0, "calls": 0})
@@ -930,8 +930,8 @@ def _stop_proc(proc):
 # 部署の作業のモデル。.env の JOB_MODEL・JOB_MODEL_HEAVY で変えられる
 # 2026-11-24 社長が A: 上限の節約で、まとめ役も Sonnet に → 2026-12-03 社長が A: 指示どおりにできず2〜3回言い直しが要ったので、
 # 各部署のまとめ役(指示を読んで進める本体)は Opus に戻す。手を動かす社員(サブエージェント)は Sonnet のまま
-JOB_MODEL = os.getenv("JOB_MODEL", "").strip() or "opus"
-JOB_MODEL_HEAVY = os.getenv("JOB_MODEL_HEAVY", "").strip() or "opus"
+JOB_MODEL = os.getenv("JOB_MODEL", "").strip() or "claude-opus-5-6"
+JOB_MODEL_HEAVY = os.getenv("JOB_MODEL_HEAVY", "").strip() or "claude-opus-5-6"
 NEW_IDEA_WORDS = ("企画案", "企画を", "週の企画", "テーマを決", "方向転換", "Phase", "月次", "戦略", "設計を作", "新しい企画")
 REDO_WORDS = ("直し", "差し戻", "書き出し", "やり直", "続き", "修正", "描き直", "書き直", "再依頼", "引き継ぎメモ", "記録", "集計", "写し")
 
