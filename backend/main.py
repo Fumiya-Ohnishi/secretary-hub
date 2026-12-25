@@ -57,6 +57,9 @@ SECRETARY_NAME = agent.SECRETARY_NAME
 # 声: VOICEVOX(無料の読み上げソフト)が起動していればその声を使う。無ければブラウザの声
 VOICEVOX_URL = os.getenv("VOICEVOX_URL", "http://127.0.0.1:50021").rstrip("/")
 VOICEVOX_SPEAKER = os.getenv("VOICEVOX_SPEAKER", "冥鳴ひまり").strip()
+# 動画の声: ありす音声室(AliceVoice。Mac で起動しておく)の登録済みキャラクターボイス(2026-12-25 社長「今後の動画制作では、このアプリの登録済みキャラクターボイスを使用して」)
+ALICE_URL = os.getenv("ALICE_URL", "http://127.0.0.1:17863").rstrip("/")
+ALICE_CHARACTERS = ("セナ", "ありす", "おばけ", "もか")
 
 app = FastAPI(title="AI-Secretary Hub")
 
@@ -281,12 +284,7 @@ async def reels_loop():
     await asyncio.sleep(60)  # 起動直後は画面の表示を優先
     while True:
         try:
-            ok = False
-            async with httpx.AsyncClient(timeout=3) as client:
-                try:
-                    ok = (await client.get(f"{VOICEVOX_URL}/version")).status_code == 200
-                except Exception:
-                    ok = False
+            ok = await alice_ok()  # 動画の声はありす音声室(2026-12-25 社長)
             done = await asyncio.to_thread(reels.render_pending, f"http://127.0.0.1:{os.getenv('HUB_PORT', '8000')}", ok)
             if done:
                 await asyncio.to_thread(content.sync_media)
@@ -1258,6 +1256,7 @@ class TtsIn(BaseModel):
     speaker: Optional[int] = None
     tone: Optional[str] = None
     speed: Optional[float] = None  # 話す速さ(リール。キーは変えない P-119)
+    character: Optional[str] = None  # 動画の声: ありす音声室の登録済みキャラクター(セナ・ありす・おばけ・もか)
 
 
 # 声の感情: 速さ・高さ・抑揚・音量(VOICEVOX の audio_query の値)
@@ -1344,6 +1343,8 @@ async def tts(body: TtsIn):
     text = body.text.strip()[:500]
     if not text:
         return JSONResponse({"error": "text required"}, status_code=400)
+    if body.character:
+        return await alice_tts(body, text)
     speaker = body.speaker if body.speaker is not None else default_speaker(await voicevox_speakers())
     if speaker is None:
         return JSONResponse({"error": "VOICEVOX が起動していません"}, status_code=503)
@@ -1358,6 +1359,40 @@ async def tts(body: TtsIn):
             wav.raise_for_status()
     except Exception as e:
         return JSONResponse({"error": f"VOICEVOX で音声を作れませんでした: {e}"}, status_code=502)
+    return Response(content=wav.content, media_type="audio/wav")
+
+
+async def alice_ok() -> bool:
+    """ありす音声室が起動していて、Qwen(登録済みキャラクターの声に要る)が入っているか"""
+    try:
+        async with httpx.AsyncClient(timeout=3) as client:
+            r = await client.get(f"{ALICE_URL}/api/status")
+            return r.status_code == 200 and bool(r.json().get("qwen"))
+    except Exception:
+        return False
+
+
+async def alice_tts(body: TtsIn, text: str):
+    """ありす音声室の登録済みキャラクターで1行の声を作る(API.md: POST /api/generate → GET /audio/<file>)"""
+    name = body.character.strip()
+    if name not in ALICE_CHARACTERS:
+        return JSONResponse({"error": f"ありす音声室に登録されていないキャラクターです: {name}(使えるのは {'・'.join(ALICE_CHARACTERS)})"}, status_code=400)
+    req = {"character": name, "text": text[:350], "speed": max(0.6, min(1.6, float(body.speed or 1)))}
+    if (body.tone or "").strip():
+        req["style"] = body.tone.strip()  # 話し方の指示(セナ=CustomVoice で効く。参照音声の3人には効かない)
+    try:
+        # 最初の1回はモデルの読み込み(未取得ならダウンロード)があるので長めに待つ
+        async with httpx.AsyncClient(timeout=httpx.Timeout(900, connect=5)) as client:
+            r = await client.post(f"{ALICE_URL}/api/generate", json=req, headers={"X-Alice": "1"})
+            data = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+            if r.status_code != 200 or not data.get("file"):
+                raise RuntimeError(data.get("error") or f"HTTP {r.status_code}")
+            wav = await client.get(f"{ALICE_URL}/audio/{data['file']}")
+            wav.raise_for_status()
+    except httpx.ConnectError:
+        return JSONResponse({"error": "ありす音声室が起動していません(Mac で「起動.command」を開く。Qwen を使うので先に「Qwenの準備.command」も)"}, status_code=503)
+    except Exception as e:
+        return JSONResponse({"error": f"ありす音声室で音声を作れませんでした: {e}"}, status_code=502)
     return Response(content=wav.content, media_type="audio/wav")
 
 
@@ -1439,7 +1474,10 @@ async def diagnostics():
         add("notion", "Notion", False, "NOTION_TOKEN が未設定(タスクは控えファイルで管理中)", "README「Notion をつなぐ」の手順")
     speakers = await voicevox_speakers()
     add("voicevox", "声(VOICEVOX)", bool(speakers), f"{len(speakers)}種類の声" if speakers else "起動していません",
-        "VOICEVOX アプリを起動する(起動後20秒で自動で切り替わります)")
+        "VOICEVOX アプリを起動する(起動後20秒で自動で切り替わります)。秘書画面の会話の声に使う")
+    aok = await alice_ok()
+    add("alice", "動画の声(ありす音声室)", aok, "起動中・Qwen あり" if aok else "起動していないか、Qwen が入っていません",
+        "Mac で alice-voice の「Qwenの準備.command」を1回 →「起動.command」を開いておく(リールの声に使う)")
     cli = shutil.which("claude")
     version = ""
     if cli:

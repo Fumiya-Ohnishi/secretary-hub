@@ -130,9 +130,10 @@ OPINION_DEPARTMENTS = {"企画", "ライティング", "デザイン", "戦略",
 def _env_facts() -> List[str]:
     """部署に渡す、秘書ハブが確かめた環境(部署の作業からは確かめられないもの)"""
     import httpx
-    vv = os.getenv("VOICEVOX_URL", "http://127.0.0.1:50021").rstrip("/")
+    al = os.getenv("ALICE_URL", "http://127.0.0.1:17863").rstrip("/")
     try:
-        ok = httpx.get(f"{vv}/version", timeout=3).status_code == 200
+        r = httpx.get(f"{al}/api/status", timeout=3)
+        ok = r.status_code == 200 and bool(r.json().get("qwen"))
     except Exception:
         ok = False
     env = _job_env()
@@ -142,7 +143,8 @@ def _env_facts() -> List[str]:
         nv = "見つからない"
     ff = shutil.which("ffmpeg", path=env["PATH"])
     return ["## 環境(秘書ハブが確認済み。部署の作業から確かめる必要はない)",
-            f"- VOICEVOX: {'起動中' if ok else '止まっている'}(リールの声は秘書ハブが VOICEVOX の起動中に自動で入れる。止まっていても書き出しは声なしで進めてよい)",
+            f"- ありす音声室(動画の声): {'起動中' if ok else '止まっている'}(2026-12-25 社長: 動画の声はありす音声室の登録済みキャラクター セナ・ありす・おばけ・もか を使う。台本の character に書く。"
+            "声を作る口は秘書ハブの POST /api/tts {{text, character, speed, tone}}。止まっていても書き出しは声なしで進めてよく、秘書ハブが起動中に自動で入れ直す)",
             f"- Node.js: {nv}(HyperFrames は 22 以上が必要)",
             f"- ffmpeg: {'使える' if ff else '見つからない'}",
             f"- 画像・動画の置き場所(Google ドライブ): {env.get('MEDIA_DIR', '見つからない')}", ""]
@@ -215,10 +217,10 @@ def _job_prompt(job: dict) -> str:
               "`render_cover.mjs` など別の名前のスクリプトは動かせない",
               f"- 書き出し: カルーセルは `node {WEEK_RENDER} YYYY-WW <html> content/output/YYYY-WW <接頭辞>`(週のフォルダの render.mjs を動かす入口。実録の型)か "
               "`node tools/render/render_carousel.mjs <JSON> content/output/YYYY-WW/`。"
-              f"リールは `node {REEL_DIR}/render_record_reel.mjs <台本.json> content/output/YYYY-WW/<名前>.mp4`(実録の型。声は秘書ハブが VOICEVOX で入れる)。"
+              f"リールは `node {REEL_DIR}/render_record_reel.mjs <台本.json> content/output/YYYY-WW/<名前>.mp4`(実録の型。声はありす音声室の登録済みキャラクター。台本の character)。"
               f"動きを作り込むときは HyperFrames(`npx --yes {HF} <command>`。.claude/skills/hyperframes の当社ルールを守る。auth・cloud・publish・events は使えない)。"
               "ffmpeg / ffprobe はそのまま使える",
-              f"- 動画の声の確認(P-017。提出前に必ず): `{HUB_PY} {VOICE_CHECK} content/drafts/YYYY-WW/<名前>.reel.json`(VOICEVOX のリール。動画は content/output/YYYY-WW/<名前>.mp4 か Google ドライブから自動で探す)"
+              f"- 動画の声の確認(P-017。提出前に必ず): `{HUB_PY} {VOICE_CHECK} content/drafts/YYYY-WW/<名前>.reel.json`(台本から書き出したリール。動画は content/output/YYYY-WW/<名前>.mp4 か Google ドライブから自動で探す)"
               "か `... <spec.json>`(Higgsfield の会話のリール)。終了コード 0 なら合格。「要確認」は、ちがいの行を聞いて確かめ、読み間違いなら speech を直して書き出し直す",
               f"- 効果音: 探す `python3 {HUB_ROOT / 'tools' / 'sfx' / 'find_sfx.py'} \"<英語の言葉>\" --list` → `--pick <番号> --name <名前>`(CC0 だけ・台帳に自動で記録)。"
               f"重ねる `python3 {HUB_ROOT / 'tools' / 'sfx' / 'add_sfx.py'} <元の動画> <計画.json> <書き出す動画>`。重ねたあと声の確認をやり直す",
