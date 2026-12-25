@@ -50,10 +50,16 @@ const [specPath, outArg] = ARGS;
 if (!specPath || !outArg) { console.error("使い方: node tools/reel/render_record_reel.mjs <台本.json> <出力.mp4>(Edits 用は <出力フォルダ> --cuts。急ぐときは --2k)"); process.exit(1); }
 const outPath = CUTS ? join(resolve(outArg), "_full_notelop.mp4") : outArg;
 const spec = JSON.parse(readFileSync(specPath, "utf-8"));
+
+// 動画の声はありす音声室の登録済みキャラクター(2026-12-25 社長)。台本の character(セナ・ありす・おばけ・もか)。
+// 書いていなければ、前の VOICEVOX の話者から当てる(102 ユーレイちゃん=段取りおばけ → おばけ、それ以外 → セナ)。
+// "voice_engine": "VOICEVOX" と書いた台本だけ前のとおり VOICEVOX で作る
+const VOICE_CHARACTER = spec.voice_engine === "VOICEVOX" ? null : (spec.character ?? (spec.speaker === 102 ? "おばけ" : "セナ"));
+if (VOICE_CHARACTER && (!spec.credit || /^VOICEVOX/.test(spec.credit))) spec.credit = "声: AIの合成音声(Qwen3-TTS)";
 const sceneUrl = pathToFileURL(resolve(dirname(resolve(specPath)), spec.scene)).href;
 const ffmpeg = process.env.FFMPEG || "ffmpeg";
 
-// ---- 1. 声(秘書ハブ経由で VOICEVOX)。無ければ silent_ok のときだけ声なし ----
+// ---- 1. 声(秘書ハブ経由で ありす音声室。voice_engine が VOICEVOX の台本だけ VOICEVOX)。無ければ silent_ok のときだけ声なし ----
 function parseWav(buf) {
   let off = 12, fmt = null, data = null;
   while (off + 8 <= buf.length) {
@@ -71,14 +77,14 @@ try {
   const vs = [];
   for (const line of spec.lines) {
     const r = await fetch(`${HUB}/api/tts`, { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ text: line.speech ?? line.text, speaker: spec.speaker ?? null, tone: line.tone ?? MOOD_TONE[line.mood] ?? "", speed: spec.speed ?? 1.2 }) });
+      body: JSON.stringify({ text: line.speech ?? line.text, character: VOICE_CHARACTER, speaker: VOICE_CHARACTER ? null : (spec.speaker ?? null), tone: line.tone ?? MOOD_TONE[line.mood] ?? "", speed: spec.speed ?? 1.2 }) });
     if (!r.ok || !(r.headers.get("content-type") || "").includes("audio")) throw new Error(await r.text());
     vs.push(parseWav(Buffer.from(await r.arrayBuffer())));
   }
   voices = vs;
 } catch (e) {
-  if (!spec.silent_ok || process.env.REEL_REQUIRE_VOICE) throw new Error(`声を作れませんでした(VOICEVOX と秘書ハブを確認): ${e.message}`);
-  console.warn("⚠ VOICEVOX が使えないため、声なしで書き出します(silent_ok)");
+  if (!spec.silent_ok || process.env.REEL_REQUIRE_VOICE) throw new Error(`声を作れませんでした(ありす音声室・秘書ハブを確認): ${e.message}`);
+  console.warn("⚠ 声を作れないため、声なしで書き出します(silent_ok)");
 }
 const rate = voices ? voices[0].rate : 24000;
 const lines = [];
@@ -99,7 +105,7 @@ for (let f = 0; f < frames; f++) {
   levels.push(n ? Math.sqrt(s / n) : 0);
 }
 const tl = { fps: FPS, duration, gap: GAP, lines, levels, voiced: !!voices };
-lap("声づくり(VOICEVOX)", { lines: spec.lines.length });
+lap("声づくり(ありす音声室)", { lines: spec.lines.length });
 console.log(`台本: ${spec.lines.length}行 / ${duration.toFixed(1)}秒 / ${frames}コマ / 声: ${voices ? "あり" : "なし"}`);
 
 const work = makeWork("rec-reel-"); // 終わったら自動で消す(tmpwork.mjs)

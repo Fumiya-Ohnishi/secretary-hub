@@ -5,7 +5,7 @@
     python3 ~/Documents/git/secretary-hub/tools/voice_check.py content/drafts/2026-47/honne01/sora/spec.json
     python3 ~/Documents/git/secretary-hub/tools/voice_check.py content/drafts/2026-47/04_ig_reel.reel.json [動画.mp4]
 
-- *.reel.json(VOICEVOX の声で書き出したリール。2026-11-10 追加)は、動画1本を通しで書き起こし、各行の speech(無ければ text)をつないだ台本と比べる。
+- *.reel.json(台本から書き出したリール。声はありす音声室か VOICEVOX。2026-11-10 追加)は、動画1本を通しで書き起こし、各行の speech(無ければ text)をつないだ台本と比べる。
   動画は2つ目の引数か、content/output/YYYY-WW/<名前>.mp4(名前は .reel.json を除いたもの)、無ければ MEDIA_DIR(Google ドライブ)の同じ名前
 
 - spec.json の場面ごとの動画(<完成品の名前>_sora/clip_<id>.mp4)を音声認識(Whisper)で書き起こし、
@@ -140,7 +140,7 @@ def _reel_video(spec_path: Path, given: str) -> Path:
 
 
 def check_reel(spec_path: Path, spec: dict, given: str, kks, WhisperModel) -> int:
-    """VOICEVOX のリール(1本の動画)を通しで書き起こして、台本の読みと比べる"""
+    """台本から書き出したリール(1本の動画)を通しで書き起こして、台本の読みと比べる"""
     video = _reel_video(spec_path, given)
     lines = [(l.get("speech") or l.get("text") or "") for l in spec.get("lines", [])]
     script = "".join(lines)

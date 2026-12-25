@@ -118,7 +118,7 @@ def _all_criteria(job: dict) -> List[dict]:
                   ["md5 で _base と完成が違うことを確かめる", "volumedetect で BGM のすき間と効果音の所を測る"]),
             _item("reel_cover", "動画", "リールの表紙(サムネ)をデザイン部が一覧で指が止まる1枚として作り(コマの切り出しで済ませない・P-139)、投稿ファイルに cover_image: <パス> を書いた(playbooks/visual_standard.md「サムネは本気で作る」)",
                   ["表紙の画像のファイルがあるか確かめる", "真ん中 3:4 を切り出して主役の字が読めるか見る"]),
-            _item("credits", "動画", "声と BGM のクレジット(「VOICEVOX:名前」「音楽：曲名 / 作者（OpenTracks）」)を画面かキャプションに入れた",
+            _item("credits", "動画", "声と BGM のクレジット(「声: AIの合成音声(Qwen3-TTS)」。VOICEVOX の台本なら「VOICEVOX:名前」。「音楽：曲名 / 作者（OpenTracks）」)を画面かキャプションに入れた",
                   ["キャプションと画面の文字を確かめる", "BGM はファイルのタグの曲名と一致する(next_bgm.mjs)"]),
         ]
     if _has(text, CAROUSEL_WORDS):

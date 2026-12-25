@@ -1,11 +1,11 @@
 """リールの声入れ(秘書ハブが起動している Mac で自動実行)。
 
 クラウドでは VOICEVOX が使えないため、リールは声なしで書き出されることがある。
-秘書ハブは VOICEVOX が動いているときに、ai-company/content/drafts/YYYY-WW/*.reel.json を探し、
+秘書ハブはありす音声室(動画の声。2026-12-25 から)が動いているときに、ai-company/content/drafts/YYYY-WW/*.reel.json を探し、
 まだ声入りになっていないものを tools/reel/render_record_reel.mjs で声入りに書き出し直す。
 - 書き出し先: content/output/YYYY-WW/<名前>.mp4(Google ドライブへは content.sync_media が写す)
 - 済みの印: 同じ場所の <名前>.voice.json(台本を直すと、台本の方が新しくなって作り直す)
-- 声を入れたら、そのリールを使う投稿のキャプションにクレジット「VOICEVOX:冥鳴ひまり」を足す
+- 声を入れたら、そのリールを使う投稿のキャプションに「声: AIの合成音声(…)」を足す(AIで作ったことを隠さない)
 社長の作業はない(Node.js と Google Chrome が Mac に入っていること)。
 """
 import json
@@ -20,7 +20,7 @@ import content
 
 HUB_DIR = Path(__file__).resolve().parent.parent
 RENDER = HUB_DIR / "tools" / "reel" / "render_record_reel.mjs"
-CREDIT = "VOICEVOX:冥鳴ひまり"
+CREDIT = "AIの合成音声(Qwen3-TTS・ありす音声室)"  # 2026-12-25 社長: 動画の声はありす音声室の登録済みキャラクター
 last_error: Optional[str] = None
 
 
@@ -117,7 +117,7 @@ def _add_credit(mp4_rel: str) -> int:
 
 
 def render_pending(hub_url: str, voicevox_ok: bool) -> List[str]:
-    """声入りにできたリールの名前を返す。VOICEVOX が止まっていれば何もしない"""
+    """声入りにできたリールの名前を返す。ありす音声室が止まっていれば何もしない"""
     global last_error
     todo = pending()
     if not todo:

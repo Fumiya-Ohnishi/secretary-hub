@@ -26,11 +26,17 @@ if (!specPath || !outPath) {
   process.exit(1);
 }
 const spec = JSON.parse(readFileSync(specPath, "utf-8"));
+
+// 動画の声はありす音声室の登録済みキャラクター(2026-12-25 社長)。台本の character(セナ・ありす・おばけ・もか)。
+// 書いていなければ、前の VOICEVOX の話者から当てる(102 ユーレイちゃん=段取りおばけ → おばけ、それ以外 → セナ)。
+// "voice_engine": "VOICEVOX" と書いた台本だけ前のとおり VOICEVOX で作る
+const VOICE_CHARACTER = spec.voice_engine === "VOICEVOX" ? null : (spec.character ?? (spec.speaker === 102 ? "おばけ" : "セナ"));
+if (VOICE_CHARACTER && (!spec.credit || /^VOICEVOX/.test(spec.credit))) spec.credit = "声: AIの合成音声(Qwen3-TTS)";
 if (!Array.isArray(spec.lines) || !spec.lines.length) throw new Error("台本に lines がありません");
 const ffmpeg = process.env.FFMPEG || "ffmpeg";
 if (spawnSync(ffmpeg, ["-version"]).status !== 0) throw new Error("ffmpeg が見つかりません。ターミナルで `brew install ffmpeg` を実行してください");
 
-// ---- 1. 声(秘書ハブ経由で VOICEVOX)----
+// ---- 1. 声(秘書ハブ経由で ありす音声室。voice_engine が VOICEVOX の台本だけ VOICEVOX)----
 function parseWav(buf) {
   let off = 12, fmt = null, data = null;
   while (off + 8 <= buf.length) {
@@ -49,8 +55,8 @@ console.log(`台本: ${spec.lines.length}行 / テーマ ${spec.theme || "B"}`);
 const voices = [];
 for (const [i, line] of spec.lines.entries()) {
   const r = await fetch(`${HUB}/api/tts`, { method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ text: line.speech ?? line.text, speaker: spec.speaker ?? null, tone: line.tone ?? MOOD_TONE[line.mood] ?? "", speed: spec.speed ?? 1.2 }) });
-  if (!r.ok) throw new Error(`声を作れませんでした(${i + 1}行目): ${await r.text()}  ※VOICEVOX と秘書ハブが起動しているか確認`);
+    body: JSON.stringify({ text: line.speech ?? line.text, character: VOICE_CHARACTER, speaker: VOICE_CHARACTER ? null : (spec.speaker ?? null), tone: line.tone ?? MOOD_TONE[line.mood] ?? "", speed: spec.speed ?? 1.2 }) });
+  if (!r.ok) throw new Error(`声を作れませんでした(${i + 1}行目): ${await r.text()}  ※ありす音声室(または VOICEVOX)と秘書ハブが起動しているか確認`);
   voices.push(parseWav(Buffer.from(await r.arrayBuffer())));
   process.stdout.write(`  声 ${i + 1}/${spec.lines.length}\r`);
 }
