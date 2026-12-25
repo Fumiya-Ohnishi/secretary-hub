@@ -87,7 +87,7 @@
 | 上の表示が「部署 未接続」 | ターミナルで `claude --version` が通るか確認。なければ npm install -g |
 | 「Notion 未接続」のまま | `.env` の `NOTION_TOKEN` を確認して再起動。資料タブに手順あり |
 | Notion エラー(404) | Notion の「AI会社」ページにインテグレーション「秘書ハブ」を接続 |
-| 「モデルが使えません」 | `.env` の `ANTHROPIC_MODEL` を `claude-opus-5-5` にする(行を消しても既定でこれ) |
+| 「モデルが使えません」 | `.env` の `ANTHROPIC_MODEL` を `claude-opus-5-6` にする(行を消しても既定でこれ) |
 | APIキーを変えたい | `backend/.env` を編集して再起動 |
 
 ## セキュリティ
