@@ -81,13 +81,18 @@ async def from_job(job: dict) -> List[dict]:
     """作業が終わったあとに呼ぶ。作ったタスク(dict に dept を足したもの)を返す"""
     reqs = parse(job.get("output") or "")
     key = job.get("task_key") or ""
-    if not reqs or not key or key.startswith(("meeting:", "routine:", "watch:")):
+    if not reqs or not key or key.startswith("meeting:"):
         return []
     tasks = await company.list_tasks()
     by_key = {t["key"]: t for t in tasks}
     me = by_key.get(key) or {}
-    parent = ((me.get("parent") or [""])[0]) or key
-    have = {t.get("title") for t in tasks if parent in (t.get("parent") or [])}
+    if key.startswith(("routine:", "watch:")):
+        # 定例の作業(翌週分の枠など)の依頼は、親なしのタスクにする(2026-12-09 企画編集部の材料の依頼3件が起票されなかった)
+        parent = ""
+        have = {t.get("title") for t in tasks if t.get("status") not in ("完了", "承認済み")}
+    else:
+        parent = ((me.get("parent") or [""])[0]) or key
+        have = {t.get("title") for t in tasks if parent in (t.get("parent") or [])}
     today = datetime.date.today()
     src = f"{me.get('id', '')}「{job.get('title', '')}」"
     # 他の部署あてを先に起票する(同じ親の下の子は期限→番号の順に頼まれるので、材料が先に回る)
