@@ -1080,13 +1080,15 @@ REEL_GUARD_FILE = Path(__file__).resolve().parent / "data" / "reel_guard.json"  
 
 
 def reel_video_problem(post: dict) -> str:
-    """Instagram のリールで、投稿する動画(Instagram 用の版 <名前>_igmusic.mp4)が無い・見つからないなら、その理由。問題が無ければ空"""
+    """Instagram のリールで、投稿する動画が無い・見つからないなら、その理由。問題が無ければ空。
+    2026-12-25 社長 P-155・P-156: リールは HyperFrames の1つの版で作る(_igmusic の版は作らない)。
+    _igmusic の版(前の Edits の作り)があればそれを見て、無ければ assets の動画を見る"""
     if post.get("platform") != "instagram" or post.get("format") != "reel":
         return ""
     vids = [m for m in post.get("media") or [] if m["kind"] == "video"]
-    ig = [m for m in vids if IG_MUSIC_MARK in Path(m["path"]).stem]
-    if not ig:
-        return ("Instagram 用の版(<名前>_igmusic.mp4)が assets にありません" if vids else "動画が assets にありません")
+    if not vids:
+        return "動画が assets にありません"
+    ig = [m for m in vids if IG_MUSIC_MARK in Path(m["path"]).stem] or vids
     gone = [m["name"] for m in ig if not m.get("exists")]
     return f"動画のファイルが見つかりません: {'・'.join(gone)}" if gone else ""
 
@@ -1140,7 +1142,7 @@ async def request_reel_fixes() -> int:
     tasks = await company.list_tasks()
     left, n = [], 0
     for p in pend:
-        title = f"{p['week']} {p['file']} のリール動画を直す(Instagram 用の版)"
+        title = f"{p['week']} {p['file']} のリール動画を直す"
         try:
             if any(t.get("title") == title and t.get("status") not in ("完了", "承認済み") for t in tasks):
                 continue  # もう頼んである
@@ -1153,12 +1155,12 @@ async def request_reel_fixes() -> int:
             await company.create_task(
                 title, "映像", datetime.date.today().isoformat(), parent=parent,
                 note=(f"{p['path']}({p['title']})を承認待ちから下書きに戻しました: {p['why']}。"
-                      "playbooks/edits_reel.md の手順で Instagram 用(<名前>_igmusic.mp4)と TikTok・YouTube 用(<名前>.mp4)を書き出し、"
-                      "content/output/<週>/ に写して投稿ファイルの assets に2つとも書く。状態は下書きのまま(次に品質管理部が点検し直す)"),
-                next_action="映像: Instagram 用の版を書き出して assets に書く")
+                      "playbooks/hyperframes_reel.md の手順で動画を書き出し(P-155・P-156。版は1つ・_igmusic は付けない)、"
+                      "content/output/<週>/ に置いて投稿ファイルの assets に書く。状態は下書きのまま(次に品質管理部が点検し直す)"),
+                next_action="映像: 動画を書き出して assets に書く")
             await company.create_task(  # 映像部の直しが終わったら、秘書が品質管理部に頼む(同じ親の次の子)
                 f"{p['week']} {p['file']} のリールを点検し直す(動画を直したあと)", "品質管理", datetime.date.today().isoformat(), parent=parent,
-                note=f"{p['path']}({p['title']})。映像部が Instagram 用の動画を直したあとに点検する。動画が assets にあり開けること・ほかの点検。合格なら承認待ちに",
+                note=f"{p['path']}({p['title']})。映像部が動画を直したあとに点検する。動画が assets にあり開けること・ほかの点検。合格なら承認待ちに",
                 next_action="品質管理: 映像部の直しが終わったら秘書が頼む")
             n += 1
         except Exception as e:
