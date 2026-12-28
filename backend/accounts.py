@@ -166,6 +166,8 @@ def record_insight(platform: str, values: Dict[str, str], date: Optional[str] = 
                    account: str = "main", blank_ok: bool = False) -> dict:
     """投稿1本の数字を記録する(足りない列は空のまま)"""
     _check(platform, account)
+    if platform == "instagram" and not per_post:  # 2026-12-07 社長 P-124: Instagram の数字の正は自動の表。手入力(insights_ig.csv)はやめた
+        raise ValueError("Instagram の投稿ごとの数字は自動の表(auto_instagram.csv)から入るので、手で記録しません(2026-12-07 社長 P-124)")
     name, cols = (POST_INSIGHTS if per_post else INSIGHTS)[platform]
     row = {"date": date or datetime.date.today().isoformat()}
     for c in cols:

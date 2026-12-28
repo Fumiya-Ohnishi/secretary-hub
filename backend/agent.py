@@ -216,10 +216,12 @@ def _job_prompt(job: dict) -> str:
               "`render_cover.mjs` など別の名前のスクリプトは動かせない",
               f"- 書き出し: カルーセルは `node {WEEK_RENDER} YYYY-WW <html> content/output/YYYY-WW <接頭辞>`(週のフォルダの render.mjs を動かす入口。実録の型)か "
               "`node tools/render/render_carousel.mjs <JSON> content/output/YYYY-WW/`。"
-              f"リールは `node {REEL_DIR}/render_record_reel.mjs <台本.json> content/output/YYYY-WW/<名前>.mp4`(実録の型。声はありす音声室の登録済みキャラクター。台本の character)。"
-              f"動きを作り込むときは HyperFrames(`npx --yes {HF} <command>`。.claude/skills/hyperframes の当社ルールを守る。auth・cloud・publish・events は使えない)。"
+              f"リールはセナも段取りおばけも HyperFrames で作る(`npx --yes {HF} <command>`。playbooks/hyperframes_reel.md の工程どおり・.claude/skills/hyperframes の当社ルールを守る。"
+              "auth・cloud・publish・events は使えない。2026-12-25 社長 P-155・P-156)。"
+              f"声と秒(cuts.json)・セナの絵は `node {REEL_DIR}/render_record_reel.mjs <台本.json> <出力フォルダ> --cuts` で出す(声はありす音声室の登録済みキャラクター。台本の character。"
+              "台本は週フォルダの直下に置かず <番号>_hf/src/ へ。playbooks/hyperframes_reel.md §2・§3)。"
               "ffmpeg / ffprobe はそのまま使える",
-              f"- 動画の声の確認(P-017。提出前に必ず): `{HUB_PY} {VOICE_CHECK} content/drafts/YYYY-WW/<名前>.reel.json`(台本から書き出したリール。動画は content/output/YYYY-WW/<名前>.mp4 か Google ドライブから自動で探す)"
+              f"- 動画の声の確認(P-017。提出前に必ず): `{HUB_PY} {VOICE_CHECK} content/drafts/YYYY-WW/<番号>_hf/src/<名前>.reel.json <書き出した mp4>`(HyperFrames のリールは動画を第2引数で渡す。playbooks/hyperframes_reel.md §6)"
               "か `... <spec.json>`(Higgsfield の会話のリール)。終了コード 0 なら合格。「要確認」は、ちがいの行を聞いて確かめ、読み間違いなら speech を直して書き出し直す",
               f"- 効果音: 探す `python3 {HUB_ROOT / 'tools' / 'sfx' / 'find_sfx.py'} \"<英語の言葉>\" --list` → `--pick <番号> --name <名前>`(CC0 だけ・台帳に自動で記録)。"
               f"重ねる `python3 {HUB_ROOT / 'tools' / 'sfx' / 'add_sfx.py'} <元の動画> <計画.json> <書き出す動画>`。重ねたあと声の確認をやり直す",
