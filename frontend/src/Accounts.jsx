@@ -238,8 +238,9 @@ function Numbers({ data, platform, account = "main", notify, onDone }) {
               ))}</tbody>
             </table>
           </div>
-        ) : <div className="empty">まだ記録がありません。「{data.name}の 2026-46-01、保存30・いいね120」のように話しかけても記録できます。</div>}
-        <div className="insight-form">
+        ) : <div className="empty">{platform === "instagram" ? "Instagram の投稿ごとの数字は、上の自動の表に入ります(手では記録しません。2026-12-07 P-124)。"
+                                                         : `まだ記録がありません。「${data.name}の 2026-46-01、保存30・いいね120」のように話しかけても記録できます。`}</div>}
+        {platform !== "instagram" && <div className="insight-form">
           {data.insight_columns.map((c) => (
             <label key={c.key}><span>{c.label}</span>
               <input value={vals[c.key] ?? ""} onChange={(e) => setVals({ ...vals, [c.key]: e.target.value })}
@@ -248,7 +249,7 @@ function Numbers({ data, platform, account = "main", notify, onDone }) {
                      placeholder={/_(sec|hours)$/.test(c.key) ? "例 4:04 / 0h:04m:04s" : undefined} /></label>
           ))}
           <button className="btn primary" disabled={busy || !data.insight_columns.some((c) => TEXT_COLS.includes(c.key) && (vals[c.key] || "").trim())} onClick={saveInsight}>記録</button>
-        </div>
+        </div>}
       </div>
     </>
   );

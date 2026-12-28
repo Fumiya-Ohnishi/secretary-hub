@@ -87,6 +87,34 @@ DEPT_JA = {"ライティング": "ライティング部", "企画": "企画編�
            "SNS運用": "SNS運用部", "品質管理": "品質管理部", "戦略": "経営戦略部", "分析": "データ分析部", "収益化": "収益化部"}
 
 
+OLD_WORDING = ("Edits", "VOICEVOX")  # 2026-12-25 社長 P-155・P-156 でリールは HyperFrames だけになった。前の決まりの説明の印
+
+
+def _renew_old_wording(job: dict, data: dict, ref: str) -> bool:
+    """前の決まり(Edits で仕上げる)で作った一覧の説明を、秘書ハブが今の決まりの説明に入れ替える(写しもそろえるので書き換えには数えない)。
+    2026-12-28 社長「古い決まりがハブに残る」: 前の説明のままだと、HyperFrames で作ったリールが Edits の設計図の項目で合格できない"""
+    now = {i["id"]: i for i in _all_criteria(job)}
+    hit = {}
+    for it in data.get("items") or []:
+        cur = now.get(it.get("id", ""))
+        if cur and any(w in (it.get("description") or "") for w in OLD_WORDING) and cur["description"] != it.get("description"):
+            it["description"], it["steps"] = cur["description"], cur["steps"]
+            hit[it["id"]] = cur
+    if not hit:
+        return False
+    snap = SNAP_DIR / f"{ref}.json"
+    try:
+        if snap.exists():
+            s = json.loads(snap.read_text(encoding="utf-8"))
+            for it in s.get("items") or []:
+                if it.get("id") in hit:
+                    it["description"], it["steps"] = hit[it["id"]]["description"], hit[it["id"]]["steps"]
+            snap.write_text(json.dumps(s, ensure_ascii=False, indent=1), encoding="utf-8")
+    except Exception as e:
+        print("完了条件の写しをそろえられませんでした:", e)
+    return True
+
+
 def default_criteria(job: dict) -> List[dict]:
     """作業の内容から、当社の決まり(playbooks)に沿った完了条件を作る(その工程で作らない物の項目は入れない)"""
     return [i for i in _all_criteria(job) if not _not_for(job, i["id"], i["category"])]
@@ -104,12 +132,12 @@ def _all_criteria(job: dict) -> List[dict]:
                            ["書き出した画像・動画の隅を拡大して見る", "キャプションの AI の行を確かめる"]))
     if _has(text, VIDEO_WORDS):
         items += [
-            _item("video_size", "動画", "縦 9:16 で、決まりの大きさで書き出した(Edits の書き出しは 4K=2160×3840。投稿日まで2日を切った急ぎは 2K=1440×2560 でよい。playbooks/edits_reel.md)", ["ffprobe で幅と高さを測る"]),
-            _item("cut_check", "動画", "Edits に渡す前に、カットの検査表 content/output/YYYY-WW/_work/cutcheck_<番号>.md で全カットを決まりの一覧(0秒から動く・2秒止まらない・安全範囲・セナが字や札にかぶらない・1カット1要素・二重の字が無い・何の話か0秒で分かる)の合否で点検し、全部合格してから Edits に渡した(2026-12-09 社長「クリップの検査の質が悪い」。playbooks/edits_reel.md 手順2-2)",
+            _item("video_size", "動画", "縦 9:16 で、決まりの大きさで書き出した(HyperFrames の本番は 4K=2160×3840。2K は選べない。playbooks/hyperframes_reel.md §8)", ["ffprobe で幅と高さを測る"]),
+            _item("cut_check", "動画", "本番を書き出す前に、カットの検査表 content/output/YYYY-WW/_work/cutcheck_<番号>.md で全カットを決まりの一覧(0秒から動く・2秒止まらない・安全範囲・セナが字や札にかぶらない・1カット1要素・二重の字が無い・何の話か0秒で分かる)の合否で点検し、全部合格してから本番を書き出した(2026-12-09 社長「クリップの検査の質が悪い」。playbooks/hyperframes_reel.md §5)",
                   ["cutcheck の表に全カットの行と、決まった秒のコマ画像の場所があるか確かめる", "不合格の行が残っていないか確かめる"]),
-            _item("edits_plan", "動画", "Edits で組む前に、設計図 content/output/YYYY-WW/_work/edits_plan_<番号>.md(カットごとの秒・字と字の動き・効果と動き・次への転換・効果音・狙い)を作り、映像ディレクターの合格を受け、組んだあと設計図どおりかを照らし合わせた(2026-12-09 社長「ここにこれを入れて、このアニメーションをつける、と決めてないの？」。playbooks/edits_reel.md 手順3-2)",
-                  ["設計図に全カットの行と、映像ディレクターの合格の行があるか確かめる", "edits_used に設計図との違いが書いてあるか確かめる"]),
-            _item("timing", "動画", "工程ごとの時間の表 content/output/YYYY-WW/_work/timing_<番号>.md を残した(始め・終わり・分。やり直し・待ちも1行ずつ。playbooks/edits_reel.md「工程ごとの時間を残す」2026-12-08 社長 A)",
+            _item("edits_plan", "動画", "組む前に、設計図 content/drafts/YYYY-WW/<番号>_hf/storyboard.md(カットごとの秒・字と大きさ・字の出方・絵の動き・次への転換・効果音・狙い)を作り、映像ディレクターの合格を受け、組んだあと設計図どおりかを照らし合わせた(2026-12-09 社長「ここにこれを入れて、このアニメーションをつける、と決めてないの？」。playbooks/hyperframes_reel.md §1-3)",
+                  ["設計図に全カットの行と、映像ディレクターの合格の行があるか確かめる", "_work/hf_used_<番号>.md に設計図との違いが書いてあるか確かめる"]),
+            _item("timing", "動画", "工程ごとの時間の表 content/output/YYYY-WW/_work/timing_<番号>.md を残した(始め・終わり・分。やり直し・待ちも1行ずつ。playbooks/hyperframes_reel.md §1。2026-12-08 社長 A)",
                   ["表の行が工程ごとにあるか確かめる", "書き出しの <出力>_timing.json があれば表に合計を写す"]),
             _item("cross_version", "動画", "セナの Instagram のリールは、HyperFrames の1つの版(フリーの曲)を assets に書き、crosspost: tiktok, youtube にした(P-143・P-155。_igmusic は付けない。段取りおばけのリールは TikTok・YouTube が無いので対象外)",
                   ["assets に動画が1つあり開けるか確かめる", "crosspost の行を確かめる"]),
@@ -118,7 +146,7 @@ def _all_criteria(job: dict) -> List[dict]:
                   ["md5 で _base と完成が違うことを確かめる", "volumedetect で BGM のすき間と効果音の所を測る"]),
             _item("reel_cover", "動画", "リールの表紙(サムネ)をデザイン部が一覧で指が止まる1枚として作り(コマの切り出しで済ませない・P-139)、投稿ファイルに cover_image: <パス> を書いた(playbooks/visual_standard.md「サムネは本気で作る」)",
                   ["表紙の画像のファイルがあるか確かめる", "真ん中 3:4 を切り出して主役の字が読めるか見る"]),
-            _item("credits", "動画", "声と BGM のクレジット(「声: AIの合成音声(Qwen3-TTS)」。VOICEVOX の台本なら「VOICEVOX:名前」。「音楽：曲名 / 作者（OpenTracks）」)を画面かキャプションに入れた",
+            _item("credits", "動画", "声と BGM のクレジット(「声: AIの合成音声(Qwen3-TTS)」。「音楽：曲名 / 作者（OpenTracks）」)を画面かキャプションに入れた",
                   ["キャプションと画面の文字を確かめる", "BGM はファイルのタグの曲名と一致する(next_bgm.mjs)"]),
         ]
     if _has(text, CAROUSEL_WORDS):
@@ -148,7 +176,7 @@ def prepare(job: dict) -> str:
         if ap.exists():  # 前に作った一覧で、この工程に関係のない項目は秘書ハブが「対象外」にする(項目は消さない)
             try:
                 data = json.loads(ap.read_text(encoding="utf-8"))
-                changed = False
+                changed = _renew_old_wording(job, data, ref)
                 for it in data.get("items") or []:
                     why = _not_for(job, it.get("id", ""), it.get("category", ""))
                     if why and it.get("passes") is not True and it.get("passes") != "対象外":

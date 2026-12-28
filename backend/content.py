@@ -342,7 +342,7 @@ def _media(meta: Dict[str, str], assets: List[str]) -> Tuple[List[dict], Optiona
     return items, cover, cover_note
 
 
-IG_MUSIC_MARK = "_igmusic"  # Edits で Instagram の曲を入れた版の名前の印(playbooks/edits_reel.md)
+IG_MUSIC_MARK = "_igmusic"  # 前の Edits の作りで Instagram の曲を入れた版の名前の印。2026-12-25 から(P-155・P-156)版は1つで、この印は付けない。前の投稿の読み分けのためだけに残す
 
 
 def _split_versions(platform: str, media: List[dict]) -> Tuple[List[dict], List[dict]]:
