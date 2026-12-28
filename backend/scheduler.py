@@ -278,6 +278,8 @@ async def advance() -> List[dict]:
     started = []
     if not settings()["auto"] or is_off_day():  # 自動で頼むのは平日だけ(2026-11-15 社長)
         return started
+    if agent.limit_paused_until():  # プランの利用枠が戻るまで頼まない。戻ったあとの見回りで、止まった作業を頼み直す(2026-12-28 社長)
+        return started
     tasks = await company.list_tasks()
     today = datetime.date.today()
     running_keys = {j.get("task_key") for j in agent.job_list() if j["status"] == "running"}
@@ -708,6 +710,7 @@ def _start_routine(r: dict) -> dict:
 
 async def loop():
     last_answer_check = 0.0
+    was_limited = False  # プランの利用枠が戻るのを待っていたか(戻ったらすぐ、止まった作業を頼み直す)
     last_meeting_check = 0.0
     while True:
         try:  # 日時を決めた会議(Notion の【会議】タスク)を、その時刻に開く(2分ごとに確かめる)
@@ -724,6 +727,16 @@ async def loop():
                 start_routines()
         except Exception as e:
             print("定例の仕事でエラー:", e)
+        try:  # プランの利用枠が戻ったら、30分ごとの見回りを待たずに、上限で中断した作業を頼み直す(2026-12-28 社長)
+            import agent
+            limited = bool(agent.limit_paused_until())
+            if was_limited and not limited:
+                started = await advance()
+                if started:
+                    print("  利用枠が戻ったので、中断した作業を頼み直しました:", "・".join(st.get("task") or "" for st in started))
+            was_limited = limited
+        except Exception as e:
+            print("利用枠の戻りの見回りでエラー:", e)
         try:  # Notion で直接答えた確認に気づいて作業を再開する(5分ごと)
             import time
             import agent

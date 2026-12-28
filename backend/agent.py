@@ -418,6 +418,7 @@ def _run_job(job_id: str):
         if not shutil.which("claude"):
             raise RuntimeError("Claude Code CLI が見つかりません。ターミナルで `npm install -g @anthropic-ai/claude-code` → `claude` で一度ログインしてください。")
         _wait_cooldown(job)
+        _wait_limit(job)
         # Edits は1つのアプリを2つの作業で同時に動かせない(2026-12-08「import できませんでした」が出た)。
         # 順番は Edits の道具を使う直前に tools/edits_gate.py が取る(作業の丸ごとは待たせない)
         _run_claude_streaming(job, prompt)
@@ -580,6 +581,8 @@ def decide_task_status(job: dict, files: List[str]) -> tuple:
         out = job.get("output") or ""
         if "始める前の点検で止めました" in out:  # 道具が無いだけ(数えない。道具が入れば秘書が頼み直す)
             return "未着手", "始める前の点検で止めました(" + out.split("始める前の点検で止めました:")[-1].strip()[:80] + ")"
+        if LIMIT_MARK in out:  # プランの利用枠に届いただけ(失敗には数えない。枠が戻ったら秘書が頼み直す。2026-12-28 社長)
+            return "未着手", "利用枠の上限で中断(失敗には数えない)。枠が戻ったら秘書が自動で再依頼(引き継ぎメモから続ける)"
         if "秘書ハブの再起動で中断しました" in out:  # 社長が秘書ハブを止めた・起動し直しただけ(作業の失敗ではないので数えない。2026-12-08)
             return "未着手", "秘書ハブの再起動で中断(失敗には数えない)。秘書が続きを再依頼(引き継ぎメモから続ける)"
         why = "時間切れ" if "制限時間" in out else "エラー"
@@ -1036,6 +1039,10 @@ def _run_claude_streaming(job: dict, prompt: str):
         if not (out or "").strip() and not err:  # 中身が空のまま止まったとき、途中経過を残す
             job["output"] = _progress_note(job) or f"(終了コード {proc.returncode}。出力なし)"
         job["output"] += _job_hint((out or "") + " " + err)
+        if limit_hit((out or "") + " " + err):  # 利用枠の上限: 枠が戻るまで新しい作業を頼まない・戻ったら自動で頼み直す
+            until = limit_reset_at((out or "") + " " + err)
+            set_limit_pause(until)
+            job["output"] += f"\n{LIMIT_MARK}(枠が戻る見込み: {until:%m/%d %H:%M})"
         if _shutting_down or (proc.returncode is not None and (proc.returncode < 0 or proc.returncode in (129, 130, 143))):
             # 秘書ハブを閉じた・再起動したときに作業(claude)も止まった(2026-12-08 21:23 T-1031 が「エラー」で止まった扱いになった)。
             # 失敗には数えない(decide_task_status が見る印)
@@ -1079,9 +1086,74 @@ def _wait_cooldown(job: dict):
         time.sleep(left)
 
 
+def _wait_limit(job: dict):
+    """プランの利用枠が戻るのを待ってから始める(すぐ始めても、また上限で止まるだけ)"""
+    import time
+    until = limit_paused_until()
+    if until:
+        job["log"] = (job.get("log") or []) + [f"プランの利用枠が戻る {until:%m/%d %H:%M} まで待ってから始めます"]
+        _save_jobs()
+        time.sleep(max(0, (until - datetime.datetime.now()).total_seconds()))
+
+
 def _set_cooldown(sec: int):
     import time
     _cooldown["until"] = max(_cooldown["until"], time.time() + sec)
+
+
+LIMIT_MARK = "(プランの利用枠の上限で中断しました)"  # decide_task_status が見る印(失敗には数えない)
+LIMIT_FILE = DATA_DIR / "limit_pause.json"  # 枠が戻る時刻(再起動しても忘れない)
+
+
+def limit_hit(text: str) -> bool:
+    """Claude のプラン(Pro / Max)の利用枠に届いて止まったか(2026-12-28 社長「上限で止まった作業の自動の頼み直しを作って」。
+    12/25 は上限で止まった4件をエラーと数え、2回で頼み直しをやめて3日止まっていた)。API の残高切れ・月の上限は含めない"""
+    t = (text or "").lower()
+    if "credit balance" in t or "invalid api key" in t:
+        return False
+    return any(k in t for k in ("usage limit", "hit your limit", "limit reached", "limit will reset", "out of extra usage"))
+
+
+def limit_reset_at(text: str, now: Optional[datetime.datetime] = None) -> datetime.datetime:
+    """止まったメッセージから枠が戻る時刻を読む(「…limit reached|1735392600」の秒、または「resets 7:50pm」)。
+    読めなければ1時間後。戻る時刻の3分あとに頼み直す"""
+    now = now or datetime.datetime.now()
+    t = text or ""
+    at = None
+    m = re.search(r"limit reached\|(\d{10})", t, re.I)
+    if m:
+        at = datetime.datetime.fromtimestamp(int(m.group(1)))
+    else:
+        m = re.search(r"resets?\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?", t, re.I)
+        if m:
+            h, mi, ap = int(m.group(1)), int(m.group(2) or 0), (m.group(3) or "").lower()
+            if ap == "pm" and h < 12:
+                h += 12
+            if ap == "am" and h == 12:
+                h = 0
+            if h < 24 and mi < 60:
+                at = now.replace(hour=h, minute=mi, second=0, microsecond=0)
+                if at <= now:
+                    at += datetime.timedelta(days=1)
+    if at is None or at <= now or at > now + datetime.timedelta(days=8):
+        at = now + datetime.timedelta(hours=1)
+    return at + datetime.timedelta(minutes=3)
+
+
+def set_limit_pause(until: datetime.datetime):
+    cur = limit_paused_until()
+    if cur and cur >= until:
+        return
+    _save_json(LIMIT_FILE, {"until": until.isoformat(timespec="seconds")})
+
+
+def limit_paused_until() -> Optional[datetime.datetime]:
+    """枠が戻るのを待っている間はその時刻、待っていなければ None"""
+    try:
+        until = datetime.datetime.fromisoformat(_load_json(LIMIT_FILE, {}).get("until") or "")
+    except ValueError:
+        return None
+    return until if until > datetime.datetime.now() else None
 
 
 def _transient(text: str) -> bool:
@@ -1107,7 +1179,7 @@ def _job_hint(text: str) -> str:
     if "invalid api key" in t or "/login" in t or "not logged in" in t or "please run" in t and "login" in t:
         return "\n\n【秘書より】Claude Code にログインしていません。Mac のターミナルで `claude` を開き、`/login` で Pro のアカウントにログインしてから、もう一度頼んでください"
     if "usage limit" in t or "rate limit" in t or "limit reached" in t:
-        return "\n\n【秘書より】プラン(Pro)の利用枠に達しました。表示された時刻を過ぎると、また使えます。そのあと、もう一度頼んでください"
+        return "\n\n【秘書より】プランの利用枠に達しました。枠が戻る時刻を過ぎたら、秘書が自動で続きを頼み直します(失敗には数えません)"
     if "model" in t and ("not available" in t or "not found" in t or "access" in t):
         return "\n\n【秘書より】プランで使えないモデルが指定されています。秘書に「部署の作業を Pro で使えるモデルにして」と伝えてください"
     return ""
