@@ -184,6 +184,11 @@ def _job_prompt(job: dict) -> str:
         lines.append("1. 作業に合う担当1名のサブエージェントに作らせる(直し・書き出し・続き・集計は1名で。人を増やさない。2026-11-24 社長: Claude の上限の節約)")
     else:
         lines.append("1. 部署のサブエージェントに作業させる")
+    text = f"{job.get('title', '')} {job.get('instruction', '')}"
+    if job["department"] in ("ライティング", "品質管理") and not is_new_idea(job) and not any(w in text for w in ("リール", "動画", "画像", "カルーセル", "サムネ", "書き出", "表紙")):
+        # 2026-12-29 社長 A「デスクトップでは早いのにハブは時間がかかる」: 文章だけの工程は軽く進める
+        lines.append("※ 文章だけの工程なので軽く進める: 読むのは投稿ファイル・その週の _plan.md・媒体の playbooks・投稿ファイルが出典に挙げた行だけ"
+                     "(資料室は下の要点で足りる。関係の無い資料を読み回らない)。品質管理は事実・規約・読者の担当を同時に呼び、部長が判定する")
     if bosses:
         b = bosses[0]["name"]
         lines.append(f"2. 上司のサブエージェント「{b}」にチェックさせ、不合格なら担当に直させる(最大2回)。指摘は data/corrections.md に追記")

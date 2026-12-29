@@ -288,6 +288,21 @@ async def case_rush_first():
     ok(got[:1] == [r] and a in got, f"頼んだ順: {[f.rows[k]['title'] for k in got]}")
 
 
+async def case_reserve_near():
+    print("15. 枠が6つ埋まっていたら、公開日の遠い作業は待ち、期限が明日までの子だけ空けておいた2つで頼む")
+    f = install()
+    far = (TODAY + datetime.timedelta(days=3)).isoformat()
+    p1 = f.add("会議で決まったこと", "秘書", "進行中")
+    a = f.add("指示書を直す", "人事", due=far, parent=p1)
+    p2 = f.add("明日の投稿", "秘書", "進行中")
+    r = f.add("本文を書く", "ライティング", due=T1, parent=p2)
+    agent.jobs.update({f"x{i}": {"task_key": f"busy{i}", "status": "running"} for i in range(6)})
+    running = {j["task_key"] for j in agent.jobs.values() if j.get("status") == "running"}
+    await scheduler._advance_trees(f._view(), running, TODAY)
+    got = [k for _, k in f.started]
+    ok(got == [r], f"頼んだ: {[f.rows[k]['title'] for k in got]}")
+
+
 async def main():
     await case_answer_wait_not_stop()
     await case_no_redo_after_continuation()
@@ -303,6 +318,7 @@ async def main():
     await case_parent_not_done_with_kids()
     await case_waiting_kid_not_block()
     await case_rush_first()
+    await case_reserve_near()
     print("全部合格" if not ok.failed else f"不合格 {ok.failed}件")
     return ok.failed
 

@@ -327,10 +327,14 @@ def _tools_missing(title: str, instruction: str) -> bool:
     return False
 
 
-TREE_MAX_RUNNING = 3  # 親タスクの木から自動で頼む作業は、同時に3つまで(クレジットの使いすぎを防ぐ)
+# 2026-12-29 社長 A・C「デスクトップでは早いのにハブは時間がかかる・投稿が間に合わない」:
+# C = 同時に動かす数を 3→6 に(急ぐ枠と合わせて最大8)。A = 公開が近い投稿の工程のために、急ぐ枠2つを空けておく
+# (期限が明日までの子・【急ぎ】だけが使える。公開日・期限の無い作業はこの2つに入らない)
+TREE_MAX_RUNNING = 6  # 親タスクの木から自動で頼む作業は、同時に6つまで(以前は3つ)
 # 期限が今日か過ぎている子は、3つが埋まっていても、あと2つまで先に頼む(2026-12-08 社長「締め切りが近いものを先に回す仕組みを作って」。
 # T-980 = 今日の投稿の書き直しが、期限の先の作業で枠が埋まって待たされていた)。cands は期限の早い順なので、急ぐものから枠を使う
 URGENT_EXTRA = 2
+URGENT_DAYS = 1  # 期限が「今日+1日」まで(=公開が2日以内の投稿の工程)を急ぐ枠に入れる(2026-12-29 社長 A。以前は今日まで)
 PARALLEL_KIDS = 2  # 1つの親で同時に進める子の数(部署が違うときだけ。2026-12-08 社長 A)
 # 2026-12-08 社長 A「今夜だけ増やす」: 50週の残りを 12/9 7:00 までに承認待ちにするため、その時刻まで同時に6つ・同じ親の下は3つまで
 BOOST_UNTIL = datetime.datetime(2026, 12, 9, 7, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=9)))
@@ -454,7 +458,8 @@ async def _advance_trees(tasks: List[dict], running_keys: set, today: datetime.d
     for parent, kids, t in cands:
         due0 = (t.get("_due") or t.get("due") or "")[:10]
         due0 = "" if due0 == "9999" else due0
-        urgent = (bool(due0) and due0 <= today_s) or not rush((parent, kids, t))  # 期限が今日か過ぎている・【急ぎ】(2026-12-08・12-29 社長)
+        near_s = (today + datetime.timedelta(days=URGENT_DAYS)).isoformat()
+        urgent = (bool(due0) and due0 <= near_s) or not rush((parent, kids, t))  # 期限が明日まで・【急ぎ】(2026-12-08・12-29 社長 A)
         if busy >= max_run + (urgent_extra if urgent else 0):
             if urgent:
                 continue  # 急ぐ枠も埋まっていたら、次の見回りで(期限の遅いものは待つ)
