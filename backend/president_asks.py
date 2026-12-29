@@ -66,17 +66,29 @@ def parse(text: str) -> List[dict]:
     body = text[m.end():]
     nxt = re.search(r"^#{1,2}\s(?!#)", body, re.M)  # 次の大見出しまで
     body = body[:nxt.start()] if nxt else body
-    asks, cur = [], None
+    asks, cur, open_key = [], None, None
     for line in body.splitlines():
         h = re.match(r"^#{3,4}\s*(.+?)\s*$", line)
         if h:
-            cur = {"title": h.group(1).strip("()() ")}
+            cur, open_key = {"title": h.group(1).strip("()() ")}, None
             asks.append(cur)
             continue
-        f = re.match(r"^\s*[-・*]\s*([^::]{1,8})[::]\s*(.+)$", line)
+        f = re.match(r"^\s*[-・*]\s*([^::]{1,8})[::]\s*(.*)$", line)
         if f and cur is not None and f.group(1).strip() in FIELDS:
             key = FIELDS[f.group(1).strip()]
-            cur[key] = (cur.get(key, "") + " " + f.group(2).strip()).strip()
+            val = f.group(2).strip()
+            open_key = key if not val else None  # 「- 選択肢:」のあとの行に A・B・C を並べた書き方
+            if val:
+                cur[key] = (cur.get(key, "") + " " + val).strip()
+            continue
+        # 2026-12-29 社長「確認タスクに A・B の候補が出なくなってる」: 「- 選択肢:」の下に1行ずつ「- A 〜」と書くと
+        # 候補が捨てられていた。値が空の項目の下の行(記号つきの行・字下げした行)は、その項目に「 / 」でつなぐ
+        if open_key and cur is not None and line.strip():
+            item = re.sub(r"^\s*[-・*]\s*", "", line).strip()
+            if open_key == "options" and not re.match(r"^[A-DＡ-Ｄ]\s*[)\):：.\s]", item):
+                open_key = None
+                continue
+            cur[open_key] = (cur.get(open_key, "") + (" / " if cur.get(open_key) else "") + item).strip()
     return [a for a in asks if a.get("title") and not EMPTY_TITLE.match(a["title"]) and "ありません" not in a["title"]]
 
 
