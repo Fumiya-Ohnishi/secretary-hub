@@ -32,7 +32,10 @@ const HUB = process.env.HUB_URL || "http://localhost:8000";
 const T0 = Date.now(), TIMES = [];
 let tPrev = T0;
 const lap = (name, extra = {}) => { const now = Date.now(); TIMES.push({ step: name, sec: +((now - tPrev) / 1000).toFixed(1), ...extra }); tPrev = now; };
-// 話す速さは台本の speed(なければ 1.2。秘書画面の会話は 1.1)。声の高さ(キー)は変えない(2026-12-07 社長 P-119)
+// 話す速さは 1.1 まで(2026-12-29 社長 A「動画のペースが早くて字を読んでいる間に次へ進む」→ 1.2→1.1。台本に 1.2 と書いてあっても 1.1 にする)。
+// 声の高さ(キー)は変えない(2026-12-07 社長 P-119)
+const MAX_SPEED = 1.1;
+const reelSpeed = (s) => Math.min(Number(s ?? MAX_SPEED) || MAX_SPEED, MAX_SPEED);
 // 表情(mood)から声の調子(tone)を決める。台本の lines[].tone があればそちらを優先(2026-11-15 社長「もっと抑揚を」)
 const MOOD_TONE = { normal: "", pleased: "joy", thinking: "soft", pouty: "serious", surprised: "excited" };
 const FPS = Number(process.env.REEL_FPS || 30);
@@ -77,7 +80,7 @@ try {
   const vs = [];
   for (const line of spec.lines) {
     const r = await fetch(`${HUB}/api/tts`, { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ text: line.speech ?? line.text, character: VOICE_CHARACTER, speaker: VOICE_CHARACTER ? null : (spec.speaker ?? null), tone: line.tone ?? MOOD_TONE[line.mood] ?? "", speed: spec.speed ?? 1.2 }) });
+      body: JSON.stringify({ text: line.speech ?? line.text, character: VOICE_CHARACTER, speaker: VOICE_CHARACTER ? null : (spec.speaker ?? null), tone: line.tone ?? MOOD_TONE[line.mood] ?? "", speed: reelSpeed(spec.speed) }) });
     if (!r.ok || !(r.headers.get("content-type") || "").includes("audio")) throw new Error(await r.text());
     vs.push(parseWav(Buffer.from(await r.arrayBuffer())));
   }
@@ -89,10 +92,15 @@ try {
 const rate = voices ? voices[0].rate : 24000;
 const lines = [];
 let t = INTRO;
+// 字を読む時間(2026-12-29 社長 A「動画内の文字を読んでいる間に次に進んでしまう」): 1行の画面の字は、声が終わっても
+// 「字数÷6字/秒+1秒」(15字で3.5秒。hyperframes_reel.md §4 の読む時間)より早く次へ進めない。台本の hold(秒)があればそれも下限にする
+const READ_CPS = 6, READ_PAD = 1.0;
+const readSec = (line) => [...String(line.caption ?? line.text ?? "").replace(/\*\*|\s/g, "")].length / READ_CPS + READ_PAD;
 spec.lines.forEach((line, index) => {
   const dur = voices ? voices[index].samples.length / rate : (line.sec ?? Math.max(1.6, [...(line.caption ?? line.text)].length * 0.13));
-  lines.push({ index, start: t, end: t + dur });
-  t += dur + GAP;
+  const hold = Math.max(dur, readSec(line), Number(line.hold) || 0);
+  lines.push({ index, start: t, end: t + dur, hold_to: t + hold });
+  t += hold + GAP;
 });
 const duration = t - GAP + OUTRO;
 const frames = Math.ceil(duration * FPS);

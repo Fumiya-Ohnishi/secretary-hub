@@ -14,7 +14,10 @@ import { tmpdir } from "os";
 import { spawnSync } from "child_process";
 
 const HUB = process.env.HUB_URL || "http://localhost:8000";
-// 話す速さは台本の speed(なければ 1.2。秘書画面の会話は 1.1)。声の高さ(キー)は変えない(2026-12-07 社長 P-119)
+// 話す速さは 1.1 まで(2026-12-29 社長 A「動画のペースが早くて字を読んでいる間に次へ進む」→ 1.2→1.1。台本に 1.2 と書いてあっても 1.1 にする)。
+// 声の高さ(キー)は変えない(2026-12-07 社長 P-119)
+const MAX_SPEED = 1.1;
+const reelSpeed = (s) => Math.min(Number(s ?? MAX_SPEED) || MAX_SPEED, MAX_SPEED);
 // 表情(mood)から声の調子(tone)を決める。台本の lines[].tone があればそちらを優先(2026-11-15 社長「もっと抑揚を」)
 const MOOD_TONE = { normal: "", pleased: "joy", thinking: "soft", pouty: "serious", surprised: "excited" };
 const FPS = Number(process.env.REEL_FPS || 30);
@@ -55,7 +58,7 @@ console.log(`台本: ${spec.lines.length}行 / テーマ ${spec.theme || "B"}`);
 const voices = [];
 for (const [i, line] of spec.lines.entries()) {
   const r = await fetch(`${HUB}/api/tts`, { method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ text: line.speech ?? line.text, character: VOICE_CHARACTER, speaker: VOICE_CHARACTER ? null : (spec.speaker ?? null), tone: line.tone ?? MOOD_TONE[line.mood] ?? "", speed: spec.speed ?? 1.2 }) });
+    body: JSON.stringify({ text: line.speech ?? line.text, character: VOICE_CHARACTER, speaker: VOICE_CHARACTER ? null : (spec.speaker ?? null), tone: line.tone ?? MOOD_TONE[line.mood] ?? "", speed: reelSpeed(spec.speed) }) });
   if (!r.ok) throw new Error(`声を作れませんでした(${i + 1}行目): ${await r.text()}  ※ありす音声室(または VOICEVOX)と秘書ハブが起動しているか確認`);
   voices.push(parseWav(Buffer.from(await r.arrayBuffer())));
   process.stdout.write(`  声 ${i + 1}/${spec.lines.length}\r`);
@@ -66,10 +69,13 @@ if (voices.some((v) => v.rate !== rate)) throw new Error("声のサンプリン�
 // ---- 2. 時間割と、1コマごとの声の大きさ(口パク用)----
 const lines = [];
 let t = INTRO;
+// 字を読む時間(2026-12-29 社長 A): 声が終わっても「字数÷6字/秒+1秒」より早く次の行へ進めない
+const readSec = (line) => [...String(line.caption ?? line.text ?? "").replace(/\*\*|\s/g, "")].length / 6 + 1.0;
 voices.forEach((v, index) => {
   const dur = v.samples.length / rate;
-  lines.push({ index, start: t, end: t + dur });
-  t += dur + GAP;
+  const hold = Math.max(dur, readSec(spec.lines[index]), Number(spec.lines[index].hold) || 0);
+  lines.push({ index, start: t, end: t + dur, hold_to: t + hold });
+  t += hold + GAP;
 });
 const duration = t - GAP + OUTRO;
 const total = Math.ceil(duration * rate), pcm = new Float32Array(total);
