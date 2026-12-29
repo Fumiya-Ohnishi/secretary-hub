@@ -412,7 +412,11 @@ async def _advance_trees(tasks: List[dict], running_keys: set, today: datetime.d
                 continue  # 社長の番の子は飛ばす
             first = not depts and not waiting_before
             if not first and (t.get("assignee") == "品質管理" or "先に終わっていてほしい" in (t.get("note") or "")):
-                break
+                # 前の工程が要る子はここでは頼まないが、その後ろの子(期限の遅い別の投稿の工程)は見る。
+                # 2026-12-29 社長「明日以降のリールが下書きのまま」: 会議の親で、答え待ちの書き出し(T-1195)の後ろの
+                # 点検(T-1203)で break していたため、12/30 公開のリール36の書き出し(T-1196・【急ぎ】)が1回も頼まれなかった
+                waiting_before = True
+                continue
             if not first and t.get("assignee") in depts:
                 # 同じ部署の2つ目は待つが、その後ろの別の部署の子は見る(2026-12-08 12/9 期限の子が多い親で、
                 # 秘書室の子が2つ並ぶとライティング部の子まで止まっていた)

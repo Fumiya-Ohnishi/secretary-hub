@@ -303,6 +303,18 @@ async def case_reserve_near():
     ok(got == [r], f"頼んだ: {[f.rows[k]['title'] for k in got]}")
 
 
+async def case_qa_not_block_later():
+    print("16. 答え待ちの子の後ろの点検は待つが、さらに後ろの別の投稿の工程は頼む")
+    f = install()
+    p1 = f.add("会議で決まったこと", "秘書", "進行中")
+    w = f.add("リール59を書き出す", "映像", "進行中", due=TODAY.isoformat(), parent=p1)
+    q = f.add("59を点検する", "品質管理", due=TODAY.isoformat(), parent=p1)
+    r = f.add("【急ぎ】リール36を書き出す", "映像", due=T1, parent=p1)
+    await scheduler._advance_trees(f._view(), set(), TODAY)
+    got = [k for _, k in f.started]
+    ok(got == [r], f"頼んだ: {[f.rows[k]['title'] for k in got]}")
+
+
 async def main():
     await case_answer_wait_not_stop()
     await case_no_redo_after_continuation()
@@ -319,6 +331,7 @@ async def main():
     await case_waiting_kid_not_block()
     await case_rush_first()
     await case_reserve_near()
+    await case_qa_not_block_later()
     print("全部合格" if not ok.failed else f"不合格 {ok.failed}件")
     return ok.failed
 
