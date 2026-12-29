@@ -9,6 +9,7 @@
       --aspect 4:5 --prompt "..." [--ref content/output/2026-47/sena_3d_base.png ...]
 - --ref に今の3Dセナの画像を渡すと、その絵柄・顔に寄せて作る(キャラクターをそろえるとき)
 - --aspect: 4:5(カルーセル 1080×1350)/ 9:16(リール・ストーリー 1080×1920)/ 1:1 / 16:9
+- --aspect 2:3 は切り抜かない縦長(1024×1536)。--transparent で背景を透明に(リールのセナの立ち絵。P-159)
 - 出力は content/output/ の下だけ
 """
 import argparse
@@ -27,7 +28,9 @@ from pathlib import Path
 API = "https://api.openai.com/v1"
 MODEL = os.getenv("OPENAI_IMAGE_MODEL", "gpt-image-1").strip() or "gpt-image-1"
 HUB = Path(__file__).resolve().parents[2]
-SIZES = {"1:1": "1024x1024", "16:9": "1536x1024", "4:5": "1024x1536", "9:16": "1024x1536"}
+SIZES = {"1:1": "1024x1024", "16:9": "1536x1024", "4:5": "1024x1536", "9:16": "1024x1536", "2:3": "1024x1536"}
+# 2:3 は切り抜かない縦長(リールのセナの立ち絵など、透明背景で重ねる絵。2026-12-29 社長 P-159「そのつど適正な画像を作る」)
+BG = {"background": "transparent", "output_format": "png"}
 
 
 def api_key() -> str:
@@ -97,23 +100,23 @@ def _with_model(call):
         sys.exit(f"{e}\nこのキーで使える画像のモデルが見つかりませんでした(使えるモデル: {', '.join(image_models()) or 'なし'})")
 
 
-def generate(prompt: str, size: str):
+def generate(prompt: str, size: str, transparent: bool = False):
     def call(model):
-        d = _post(f"{API}/images/generations", json.dumps({"model": model, "prompt": prompt, "size": size, "n": 1}).encode(),
+        d = _post(f"{API}/images/generations", json.dumps({"model": model, "prompt": prompt, "size": size, "n": 1, **(BG if transparent else {})}).encode(),
                   "application/json")
         return base64.b64decode(d["data"][0]["b64_json"])
     return _with_model(call)
 
 
-def edit(prompt: str, size: str, refs: list):
-    return _with_model(lambda model: _edit(model, prompt, size, refs))
+def edit(prompt: str, size: str, refs: list, transparent: bool = False):
+    return _with_model(lambda model: _edit(model, prompt, size, refs, transparent))
 
 
-def _edit(model: str, prompt: str, size: str, refs: list) -> bytes:
+def _edit(model: str, prompt: str, size: str, refs: list, transparent: bool = False) -> bytes:
     """参考画像(今のキャラクター)に寄せて作る"""
     b = uuid.uuid4().hex
     parts = []
-    for k, v in (("model", model), ("prompt", prompt), ("size", size), ("n", "1")):
+    for k, v in (("model", model), ("prompt", prompt), ("size", size), ("n", "1"), *((BG.items()) if transparent else ())):
         parts.append(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
     for p in refs:
         ct = mimetypes.guess_type(p.name)[0] or "image/png"
@@ -129,6 +132,7 @@ def main():
     ap.add_argument("--prompt"); ap.add_argument("--prompt-file")
     ap.add_argument("--out", required=True); ap.add_argument("--aspect", default="4:5", choices=list(SIZES))
     ap.add_argument("--ref", action="append", default=[])
+    ap.add_argument("--transparent", action="store_true", help="背景を透明にする(PNG。重ねて使うキャラクターの絵)")
     a = ap.parse_args()
     prompt = Path(a.prompt_file).read_text(encoding="utf-8") if a.prompt_file else (a.prompt or "")
     if not prompt.strip():
@@ -141,7 +145,7 @@ def main():
         if not r.exists():
             sys.exit(f"参考画像がありません: {r}")
     size = SIZES[a.aspect]
-    raw, used = edit(prompt, size, refs) if refs else generate(prompt, size)
+    raw, used = edit(prompt, size, refs, a.transparent) if refs else generate(prompt, size, a.transparent)
     out.parent.mkdir(parents=True, exist_ok=True)
     ff = os.getenv("FFMPEG") or shutil.which("ffmpeg", path=os.environ.get("PATH", "") + ":/opt/homebrew/bin:/usr/local/bin")
     if a.aspect in ("4:5", "9:16") and ff:  # 縦長に切り抜いて投稿の大きさにそろえる
