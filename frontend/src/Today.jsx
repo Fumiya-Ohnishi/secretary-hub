@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { getAllPosts, decidePost } from "./api.js";
 import { PostPreview, copyArticle, NotePreview } from "./Content.jsx";
+import { stillStopped } from "./stopped.js";
 
 /* 「今日」画面: 社長が開いて10秒で、今日やること(投稿・判断)と昨日の成果が分かる */
 
@@ -166,7 +167,7 @@ function PostItem({ post, open, onToggle, now, notify, onChanged, onOpenWeek }) 
 function JobAlerts({ jobs, onSay, onTab }) {
   const [hidden, setHidden] = useState(() => load("hub-hidden-alerts", []));
   const day = Date.now() - 864e5;
-  const failed = jobs.filter((j) => j.status === "error" && !hidden.includes(j.id) && new Date(j.finished || j.started).getTime() > day);
+  const failed = jobs.filter((j) => stillStopped(j, jobs) && !hidden.includes(j.id) && new Date(j.finished || j.started).getTime() > day);
   if (!failed.length) return null;
   const why = (j) => {
     const o = j.output || "";

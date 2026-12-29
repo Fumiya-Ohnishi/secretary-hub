@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { stillStopped } from "./stopped.js";
 
 /**
  * AI会社のオフィス(斜め上から見たフロア)。
@@ -112,7 +113,8 @@ export default function Office({ data, onOpenDept, onShowFloor }) {
       if (j.status === "running") {
         const acts = j.activity || [], done = acts.filter((a) => a.status === "done").length;
         dj[d] = { title: j.title, done, total: Math.max(acts.length, 1), started: j.started }; delete stop[d];
-      } else if (j.status === "error" && new Date(j.finished || j.started).getTime() > day) stop[d] = j.title;
+      // 秘書ハブの再起動で中断しただけの作業は「止まった」に出さない(秘書ハブが続きを自動で頼み直す。2026-12-29 社長「止まった作業ってのが何件かあるんやけどなんで?」)
+      } else if (stillStopped(j, data.jobs) && new Date(j.finished || j.started).getTime() > day) stop[d] = j.title;
       else if (j.status === "done") delete stop[d];
     }
     S.deptJob = dj; S.deptStop = stop;

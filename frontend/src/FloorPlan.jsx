@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getKnowledge, getMeetings, startMeeting } from "./api.js";
+import { stillStopped } from "./stopped.js";
 
 /* フロア図(平面): いま会社がどう動いているかを確かめる画面
  * ・部屋ごとの看板(状態・今の仕事・進み具合・止まっている)
@@ -25,7 +26,7 @@ function deptState(data) {
       const acts = j.activity || [];
       job[d] = { title: j.title, done: acts.filter((a) => a.status === "done").length, total: Math.max(acts.length, 1) };
       delete stop[d];
-    } else if (j.status === "error" && new Date(j.finished || j.started).getTime() > day) stop[d] = { title: j.title, why: (j.output || "").includes("制限時間") ? "制限時間" : "" };
+    } else if (stillStopped(j, data.jobs) && new Date(j.finished || j.started).getTime() > day) stop[d] = { title: j.title, why: (j.output || "").includes("制限時間") ? "制限時間" : "" };
     else if (j.status === "done") delete stop[d];
   }
   return { job, stop };
