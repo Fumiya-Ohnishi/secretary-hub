@@ -259,6 +259,35 @@ async def case_parent_not_done_with_kids():
     ok(patch["properties"]["ステータス"]["select"]["name"] == "進行中", f"{patch['properties']['ステータス']}")
 
 
+async def case_waiting_kid_not_block():
+    print("13. 答え待ちの子があっても、後ろの関係のない子は頼む(品質管理は待つ)")
+    f = install()
+    p = f.add("企画会議で決まったこと", "秘書", "進行中")
+    w = f.add("リール01の直し", "映像", "進行中", parent=p)
+    f.add("続き: リール01の直し", "映像", "未着手", parent=w)
+    f.add("【確認】声", "社長", "確認待ち", parent=w)
+    b = f.add("本文を書く", "ライティング", parent=p)
+    q = f.add("点検", "品質管理", parent=p)
+    await advance(f)
+    got = [k for _, k in f.started]
+    ok(b in got and q not in got and w not in got, f"頼んだ: {[f.rows[k]['title'] for k in got]}")
+
+
+async def case_rush_first():
+    print("14. 【急ぎ】の親の子を、期限の早いほかの子より先に頼む")
+    f = install()
+    old = (TODAY - datetime.timedelta(days=1)).isoformat()
+    p1 = f.add("会議で決まったこと", "秘書", "進行中")
+    a = f.add("記録を残す", "企画", due=old, parent=p1)
+    p2 = f.add("【急ぎ】今夜のリール", "秘書", "進行中")
+    r = f.add("リールを書き出す", "映像", due=T1, parent=p2)
+    agent.jobs.update({f"x{i}": {"task_key": f"busy{i}", "status": "running"} for i in range(3)})
+    running = {j["task_key"] for j in agent.jobs.values() if j.get("status") == "running"}
+    await scheduler._advance_trees(f._view(), running, TODAY)
+    got = [k for _, k in f.started]
+    ok(got[:1] == [r] and a in got, f"頼んだ順: {[f.rows[k]['title'] for k in got]}")
+
+
 async def main():
     await case_answer_wait_not_stop()
     await case_no_redo_after_continuation()
@@ -272,6 +301,8 @@ async def main():
     await case_same_dept_skip()
     case_guard_drop()
     await case_parent_not_done_with_kids()
+    await case_waiting_kid_not_block()
+    await case_rush_first()
     print("全部合格" if not ok.failed else f"不合格 {ok.failed}件")
     return ok.failed
 

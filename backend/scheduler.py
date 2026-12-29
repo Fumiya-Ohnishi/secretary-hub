@@ -400,13 +400,13 @@ async def _advance_trees(tasks: List[dict], running_keys: set, today: datetime.d
         kids.sort(key=lambda t: (t["_due"], t.get("assignee") == "品質管理", not t.get("id"), t.get("id") or ""))
         # 2026-12-08 社長 A: 部署の違う子は2つまで同時に進める(リールの映像と表紙を同時に)。
         # 品質管理(前の工程が全部要る)と、「先に終わっていてほしいもの」がある子は、前の子が終わるまで待つ
-        depts, picked = [], 0
+        depts, picked, waiting_before = [], 0, False
         for t in kids:
             if t["status"] in DONE:
                 continue
             if t.get("assignee") == "社長" and t["status"] in ("未着手", "進行中"):
                 continue  # 社長の番の子は飛ばす
-            first = not depts
+            first = not depts and not waiting_before
             if not first and (t.get("assignee") == "品質管理" or "先に終わっていてほしい" in (t.get("note") or "")):
                 break
             if not first and t.get("assignee") in depts:
@@ -426,9 +426,12 @@ async def _advance_trees(tasks: List[dict], running_keys: set, today: datetime.d
                     print("続きで仕上がった作業を締められませんでした:", e)
                 break
             elif t["status"] != "未着手" or (t.get("children") and (t.get("children_open") or 0) > 0):
-                # 確認待ち・差し戻し・まだ終わっていない孫を持つ子があれば、その親は待つ。
-                # 孫が全部終わった子(社長の確認に答えが出た作業など)は頼む(2026-12-08 T-1030 が T-1037 の答えのあと頼まれなかった)
-                break
+                # 確認待ち・差し戻し・まだ終わっていない孫を持つ子は、その子だけ待つ。
+                # 2026-12-29 社長「昨日期限のタスクが大量に終わってない」→ A: これまでは親ごと待ったため、会議で決まった親(子25件)で
+                # T-1183(リール01の直し)が答え待ちのまま、後ろの関係のない子が1つも頼まれなかった。今は後ろの子を見る。
+                # 品質管理と「先に終わっていてほしい」子は、前に待っている子があれば待つ(waiting_before)
+                waiting_before = True
+                continue
             elif (t.get("note") or "").count("作業が途中で止まりました") >= 2 and not first:
                 break
             else:
@@ -443,13 +446,15 @@ async def _advance_trees(tasks: List[dict], running_keys: set, today: datetime.d
                 and (t.get("due") or "")[:4].isdigit() and not (t.get("title") or "").startswith("【")
                 and (t.get("due") or "")[:10] >= (today - datetime.timedelta(days=14)).isoformat()):  # 古いもの(2週間より前の期限)は見直しが要るので頼まない
             cands.append((None, [t], t))
-    cands.sort(key=lambda c: ((c[2].get("_due") or c[2].get("due") or "9999")[:10], c[2].get("id") or ""))
+    # 【急ぎ】(件名か親の件名の頭)を先に、そのあと期限の早い順(2026-12-29 社長 A)
+    rush = lambda c: not ((c[2].get("title") or "").startswith("【急ぎ】") or ((c[0] or {}).get("title") or "").startswith("【急ぎ】"))
+    cands.sort(key=lambda c: (rush(c), (c[2].get("_due") or c[2].get("due") or "9999")[:10], c[2].get("id") or ""))
     started = []
     today_s = today.isoformat()
     for parent, kids, t in cands:
         due0 = (t.get("_due") or t.get("due") or "")[:10]
         due0 = "" if due0 == "9999" else due0
-        urgent = bool(due0) and due0 <= today_s  # 期限が今日か過ぎている(2026-12-08 社長「締め切りが近いものを先に回す仕組み」)
+        urgent = (bool(due0) and due0 <= today_s) or not rush((parent, kids, t))  # 期限が今日か過ぎている・【急ぎ】(2026-12-08・12-29 社長)
         if busy >= max_run + (urgent_extra if urgent else 0):
             if urgent:
                 continue  # 急ぐ枠も埋まっていたら、次の見回りで(期限の遅いものは待つ)
