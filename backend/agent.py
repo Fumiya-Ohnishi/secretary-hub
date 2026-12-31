@@ -1123,7 +1123,9 @@ def limit_hit(text: str) -> bool:
     t = (text or "").lower()
     if "credit balance" in t or "invalid api key" in t:
         return False
-    return any(k in t for k in ("usage limit", "hit your limit", "limit reached", "limit will reset", "out of extra usage"))
+    return any(k in t for k in ("usage limit", "hit your limit", "limit reached", "limit will reset", "out of extra usage",
+                                "session limit", "5-hour limit", "5 hour limit", "weekly limit", "hit your session",
+                                "hit your weekly", "limit · resets", "limit ∙ resets", "limit resets"))  # 12/31 5時間の上限が「エラー」と数えられていた
 
 
 def limit_reset_at(text: str, now: Optional[datetime.datetime] = None) -> datetime.datetime:

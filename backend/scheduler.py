@@ -556,7 +556,8 @@ async def run_check(slot: str = "") -> dict:
                 "子のタスクは終わったのに親が締めくくれていないもの(parents_ready)・1週間動いていない親タスク(parents_stalled)・"
                 "作業が2回止まって自動では頼み直さないタスク(stopped_twice。「1週間」とは言わず「2回止まった」と書き、止まった理由を短く添える)だけ。"
                 "遅れていて間に合わないものは「今日から動かないと間に合いません」のように先回りして伝える。"
-                "社長にお願いすること(承認など)があれば最後に1つだけ。3文以内の話し言葉。", 1200, model=agent.ROUTINE_MODEL)
+                "社長にお願いすること(承認など)があれば最後に1つだけ。A・B・C から選んでとお願いしてよいのは president_waiting に入っている確認待ちだけ"
+                "(期限切れの一覧にあるだけのタスクに「選んで」と頼まない。12/31 差し戻し済みの T-1117 を選んでと頼んでいた)。3文以内の話し言葉。", 1200, model=agent.ROUTINE_MODEL)
             text = agent.split_mood(raw)[0]
         except Exception:
             text = None
