@@ -203,6 +203,19 @@ def is_off_day(now: Optional[datetime.datetime] = None) -> bool:
     return bool(settings().get("weekdays_only", True)) and now.weekday() >= 5
 
 
+EXTRA_WORK_DAYS = "data/extra_work_days.txt"  # 土日でも部署に作業を頼む日(1行に1つ YYYY-MM-DD。# から後は覚え書き)
+
+
+def extra_work_day(now: Optional[datetime.datetime] = None) -> bool:
+    """社長が「この土日も動かす」と決めた日か(2027-01-02 社長 B。定例の仕事・定時チェックは休みのまま、作業の依頼だけ動かす)"""
+    day = (now or datetime.datetime.now()).date().isoformat()
+    try:
+        lines = (company.COMPANY_DIR / EXTRA_WORK_DAYS).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return False
+    return any(line.split("#")[0].strip() == day for line in lines)
+
+
 def update_settings(auto: Optional[bool] = None, times: Optional[List[str]] = None) -> dict:
     s = settings()
     if auto is not None:
@@ -277,7 +290,7 @@ async def advance() -> List[dict]:
     """前の工程が終わったプランの、次の工程を部署に依頼する。依頼した工程を返す"""
     import agent  # 循環 import を避ける
     started = []
-    if not settings()["auto"] or is_off_day():  # 自動で頼むのは平日だけ(2026-11-15 社長)
+    if not settings()["auto"] or (is_off_day() and not extra_work_day()):  # 自動で頼むのは平日だけ(2026-11-15 社長)。社長が決めた土日は頼む
         return started
     if agent.limit_paused_until():  # プランの利用枠が戻るまで頼まない。戻ったあとの見回りで、止まった作業を頼み直す(2026-12-28 社長)
         return started
