@@ -581,8 +581,12 @@ def organize_posts() -> int:
     if not root or not root.is_dir():
         return 0
     weeks = {current_week(i) for i in (-1, 0, 1)}
+    # 前の週のフォルダから今週へ移した投稿(例: 2026-51 のリール07を 12/31 に出す)も写す。公開日が7日前〜14日先のものだけ
+    # (2026-12-31 社長「2026-51 のとかがドライブにない」。これまでは先週・今週・来週のフォルダしか見ていなかった)
+    today = datetime.date.today()
+    near_from, near_to = (today - datetime.timedelta(days=7)).isoformat(), (today + datetime.timedelta(days=14)).isoformat()
     n = 0
-    for wd in sorted(p for p in drafts_dir().glob("*") if p.is_dir() and p.name in weeks):
+    for wd in sorted(p for p in drafts_dir().glob("*") if p.is_dir() and WEEK_RE.match(p.name)):
         used: Dict[str, int] = {}
         posts = []
         for f in sorted(wd.glob("*.md")):
@@ -595,6 +599,8 @@ def organize_posts() -> int:
         by_id = {p["id"]: p for _, p in posts}
         for f, post in posts:
             if not f.name[:1].isdigit() or post["status"] not in ORGANIZE_STATUSES:
+                continue
+            if wd.name not in weeks and not (near_from <= (post.get("scheduled") or "")[:10] <= near_to):
                 continue
             name = post_folder_name(post)
             used[name] = used.get(name, 0) + 1
